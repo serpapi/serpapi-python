@@ -50,7 +50,7 @@ class Client(HTTPClient):
 
         r = self.request("GET", "/search", params=params, **request_kwargs)
 
-        return SerpResults.from_http_response(r, client=self)
+        return SerpResults.from_http_response(r, client=self, request_options=request_kwargs)
 
     def extract(self, params: dict = None, **kwargs):
         """Extract content from a public URL using the Extract API.
@@ -97,7 +97,7 @@ class Client(HTTPClient):
             )
 
         r = self.request("GET", f"/searches/{ search_id }", params=params, **request_kwargs)
-        return SerpResults.from_http_response(r, client=self)
+        return SerpResults.from_http_response(r, client=self, request_options=request_kwargs)
 
     def upload_image(self, image, **kwargs):
         """Upload an image to SerpApi's Image API.
@@ -280,7 +280,7 @@ class AsyncClient(AsyncHTTPClient):
 
         r = await self.request("GET", "/search", params=params, **request_kwargs)
 
-        return AsyncSerpResults.from_http_response(r, client=self)
+        return AsyncSerpResults.from_http_response(r, client=self, request_options=request_kwargs)
 
     async def extract(self, params: dict = None, **kwargs):
         """Extract content from a public URL using the Extract API. Use it with ``await``.
@@ -315,7 +315,7 @@ class AsyncClient(AsyncHTTPClient):
         r = await self.request(
             "GET", f"/searches/{ search_id }", params=params, **request_kwargs
         )
-        return AsyncSerpResults.from_http_response(r, client=self)
+        return AsyncSerpResults.from_http_response(r, client=self, request_options=request_kwargs)
 
     async def upload_image(self, image, **kwargs):
         """Upload an image to SerpApi's Image API. Use it with ``await``.

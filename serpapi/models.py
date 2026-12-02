@@ -1,9 +1,26 @@
 import json
 
 from collections import UserDict
+from urllib.parse import parse_qs, urlsplit
 
 from .textui import prettify_json
 from .utils import _response_json
+
+
+_UNKNOWN = object()
+
+
+def _sent_api_key(r):
+    """Return the API key in the query string of the request that produced ``r``."""
+
+    try:
+        url = r.request.url
+    except (AttributeError, RuntimeError):  # httpx2 raises RuntimeError when no request is set.
+        return _UNKNOWN
+    if url is None:
+        return _UNKNOWN
+    keys = parse_qs(urlsplit(str(url)).query, keep_blank_values=True).get("api_key")
+    return keys[-1] if keys else None
 
 
 class _BaseSerpResults(UserDict):
@@ -43,12 +60,18 @@ class _BaseSerpResults(UserDict):
         if serpapi_pagination:
             return serpapi_pagination.get("next")
 
+    def _next_page_params(self):
+        # Next page URLs omit the key, so resend the one this page was fetched with.
+        api_key = getattr(self, "_api_key", _UNKNOWN)
+        return {} if api_key is _UNKNOWN else {"api_key": api_key}
+
     @classmethod
-    def from_http_response(cls, r, *, client=None):
+    def from_http_response(cls, r, *, client=None, request_options=None):
         """Construct results from an HTTP response.
 
         :param r: The HTTP response to parse.
         :param client: The client that sent the request.
+        :param request_options: HTTP options, such as ``timeout`` or ``proxies``, to reuse for later pages.
 
         An instance of this class is returned if the response is a valid JSON object.
         Otherwise, the raw text (as a properly decoded unicode string) is returned.
@@ -58,9 +81,12 @@ class _BaseSerpResults(UserDict):
             return r.text
 
         try:
-            return cls(_response_json(r), client=client)
+            results = cls(_response_json(r), client=client)
         except ValueError:
             return r.text
+        results._api_key = _sent_api_key(r)
+        results._request_options = dict(request_options or {})
+        return results
 
 
 class SerpResults(_BaseSerpResults):
@@ -74,11 +100,11 @@ class SerpResults(_BaseSerpResults):
         """Return the next page of results, if any."""
 
         if self.next_page_url:
-            # Include support for the API key, as it is not included in the next page URL.
-            params = {"api_key": self.client.api_key}
-
-            r = self.client.request("GET", path=self.next_page_url, params=params)
-            return SerpResults.from_http_response(r, client=self.client)
+            options = getattr(self, "_request_options", {})
+            r = self.client.request(
+                "GET", path=self.next_page_url, params=self._next_page_params(), **options
+            )
+            return SerpResults.from_http_response(r, client=self.client, request_options=options)
 
     def yield_pages(self, max_pages=1_000):
         """A generator that ``yield`` s the next ``n`` pages of search results, if any.
@@ -111,8 +137,11 @@ class AsyncSerpResults(_BaseSerpResults):
         """Return the next page of results, if any. Use it with ``await``."""
 
         if self.next_page_url:
-            r = await self.client.request("GET", path=self.next_page_url, params={})
-            return AsyncSerpResults.from_http_response(r, client=self.client)
+            options = getattr(self, "_request_options", {})
+            r = await self.client.request(
+                "GET", path=self.next_page_url, params=self._next_page_params(), **options
+            )
+            return AsyncSerpResults.from_http_response(r, client=self.client, request_options=options)
 
     async def yield_pages(self, max_pages=1_000):
         """An asynchronous generator that ``yield`` s the next ``n`` pages of search results, if any.

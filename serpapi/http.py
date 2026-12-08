@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import ssl
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -58,7 +59,7 @@ class HTTPClient:
             )
 
         except requests.exceptions.ConnectionError as e:
-            raise HTTPConnectionError(e)
+            raise HTTPConnectionError(_without_api_key(e)) from None
         except requests.exceptions.Timeout as e:
             raise TimeoutError(e)
 
@@ -79,7 +80,17 @@ def raise_for_status(r):
     try:
         r.raise_for_status()
     except requests.exceptions.HTTPError as e:
-        raise HTTPError(e)
+        raise HTTPError(_without_api_key(e)) from None
+
+
+def _without_api_key(error):
+    """Copy a requests error, hiding the API key in the request URL that its message can include.
+
+    Raise the copy ``from None``: a chained original would still print the key in tracebacks.
+    """
+
+    message = re.sub(r"(?<=[?&]api_key=)[^&#\s]+", "<redacted>", str(error))
+    return type(error)(message, request=error.request, response=error.response)
 
 
 def _import_httpx2():

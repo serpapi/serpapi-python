@@ -11,13 +11,17 @@ The examples use a client created as shown in [Client Usage](client-usage.md#cre
 
 ## HTTP Errors
 
-HTTP responses with a 4xx or 5xx status code raise `serpapi.HTTPError`:
+HTTP responses with a 4xx or 5xx status code raise `serpapi.HTTPError` or one of its subclasses. Catch a subclass first to handle a specific status, then catch `serpapi.HTTPError` for the rest:
 
 ```python
 import serpapi
 
 try:
     results = client.search(engine="google", q="coffee")
+except serpapi.AuthenticationError:
+    print("Check your SerpApi API key.")
+except serpapi.RateLimitError as exc:
+    print(exc.error or "Check your hourly limit and remaining searches.")
 except serpapi.HTTPError as exc:
     print("Status:", exc.status_code)
     print("Error:", exc.error)
@@ -25,7 +29,17 @@ except serpapi.HTTPError as exc:
 
 `exc.status_code` contains the HTTP status code, such as `401` for an invalid API key. `exc.error` contains the error message from SerpApi's JSON response, or `None` if the response has no JSON error message.
 
-See [SerpApi API status and error codes](https://serpapi.com/api-status-and-error-codes) for the meaning of each status and how to resolve it.
+| HTTP status | Exception | Meaning |
+| --- | --- | --- |
+| 400 | `serpapi.BadRequestError` | The request is invalid or missing a required parameter. |
+| 401 | `serpapi.AuthenticationError` | The API key is missing or invalid. |
+| 403 | `serpapi.ForbiddenError` | The account cannot perform this request. |
+| 404 | `serpapi.NotFoundError` | The resource does not exist. |
+| 410 | `serpapi.GoneError` | The archived search has expired. |
+| 429 | `serpapi.RateLimitError` | The hourly throughput limit was exceeded or the account has no searches left. |
+| 500, 503 | `serpapi.ServerError` | SerpApi encountered a server error. |
+
+Other 4xx and 5xx responses raise `serpapi.HTTPError` directly. See [SerpApi API status and error codes](https://serpapi.com/api-status-and-error-codes) for details.
 
 ## Connection Errors and Timeouts
 
@@ -71,11 +85,11 @@ except serpapi.SearchIDNotProvided:
 
 ## API-Level Errors in JSON
 
-A response can contain an `error` message even when the HTTP request succeeds. Check for this field before reading the results:
+A successful search with no results can return HTTP 200 with `search_metadata.status` set to `Success` and an `error` message. The client returns the response without raising an exception:
 
 ```python
 results = client.search(engine="google", q="coffee")
 
 if "error" in results:
-    raise RuntimeError(results["error"])
+    print(results["error"])
 ```

@@ -299,7 +299,7 @@ HTTP/HTTPS proxy dictionaries use the same selection rules as `requests`, includ
 
 ## Errors
 
-`AsyncClient` uses the SDK's `HTTPError`, `HTTPConnectionError`, and `TimeoutError` types for HTTP status, connection, and timeout failures, so these handlers can stay the same:
+`AsyncClient` raises the same exceptions as `Client`. Catch specific `HTTPError` subclasses such as `RateLimitError` before the general `HTTPError` handler:
 
 ```python
 async def main():
@@ -310,6 +310,8 @@ async def main():
             print("The request timed out.")
         except serpapi.HTTPConnectionError:
             print("Could not connect to SerpApi.")
+        except serpapi.RateLimitError as exc:
+            print(exc.error or "Check your hourly limit and remaining searches.")
         except serpapi.HTTPError as exc:
             print(exc.status_code, exc.error)
         else:

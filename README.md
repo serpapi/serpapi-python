@@ -53,7 +53,7 @@ For Windows setup and instructions to save and run the example, see the [getting
 
 ### Error handling
 
-HTTP failures raise `serpapi.HTTPError`. Connection failures raise `serpapi.HTTPConnectionError`, and read timeouts raise `serpapi.TimeoutError`. See the [status and error codes documentation](https://serpapi.com/api-status-and-error-codes) for the meaning of each HTTP status.
+Catch a specific exception before `serpapi.HTTPError` to handle a particular [HTTP status](https://serpapi.com/api-status-and-error-codes). Existing `except serpapi.HTTPError` handlers still catch all HTTP failures. Both `Client` and `AsyncClient` raise the same exceptions.
 
 ```python
 import os
@@ -64,22 +64,23 @@ import serpapi
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"], timeout=10)
 
 try:
-    results = client.search({
-        "engine": "google",
-        "q": "coffee",
-    })
+    results = client.search(engine="google", q="coffee")
 except serpapi.TimeoutError:
     raise RuntimeError("The request timed out.") from None
 except serpapi.HTTPConnectionError:
     raise RuntimeError("Could not connect to SerpApi.") from None
+except serpapi.AuthenticationError:
+    raise RuntimeError("Check your SerpApi API key.") from None
+except serpapi.RateLimitError as e:
+    raise RuntimeError(e.error or "Check your hourly limit and remaining searches.") from None
 except serpapi.HTTPError as e:
     raise RuntimeError(f"HTTP {e.status_code}: {e.error or 'Request failed'}") from None
 
 if "error" in results:
-    raise RuntimeError(results["error"])
+    print(results["error"])
 ```
 
-A successful HTTP response can still contain an `error` field, such as when a search returns no results. Check it before reading result fields. See [Errors and timeouts](https://serpapi-python.readthedocs.io/en/latest/user_guide/errors-and-timeouts.html) for more examples.
+HTTP 429 can mean that you exceeded the hourly throughput limit or ran out of searches. A successful HTTP 200 response can still contain an `error` field, for example when a search returns no results. The SDK returns those results without raising an exception. See [Errors and timeouts](https://serpapi-python.readthedocs.io/en/latest/user_guide/errors-and-timeouts.html) for the full list of exceptions.
 
 ## Features
 

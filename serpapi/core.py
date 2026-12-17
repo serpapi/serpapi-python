@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import os
+from collections.abc import Mapping as _Mapping
 
 import requests
 
@@ -45,12 +46,11 @@ class Client(HTTPClient):
 
         **Learn more**: https://serpapi.com/search-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params if params is not None else {}, **kwargs)
+        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
 
         r = self.request("GET", "/search", params=params, **request_kwargs)
 
-        return SerpResults.from_http_response(r, client=self, request_options=request_kwargs)
+        return SerpResults.from_http_response(r, client=self, request_options=pagination)
 
     def extract(self, params: dict = None, **kwargs):
         """Extract content from a public URL using the Extract API.
@@ -86,8 +86,7 @@ class Client(HTTPClient):
 
         **Learn more**: https://serpapi.com/search-archive-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params if params is not None else {}, **kwargs)
+        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
 
         try:
             search_id = params["search_id"]
@@ -97,7 +96,7 @@ class Client(HTTPClient):
             )
 
         r = self.request("GET", f"/searches/{ search_id }", params=params, **request_kwargs)
-        return SerpResults.from_http_response(r, client=self, request_options=request_kwargs)
+        return SerpResults.from_http_response(r, client=self, request_options=pagination)
 
     def upload_image(self, image, **kwargs):
         """Upload an image to SerpApi's Image API.
@@ -155,8 +154,7 @@ class Client(HTTPClient):
 
         **Learn more**: https://serpapi.com/locations-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params if params is not None else {}, **kwargs)
+        params, request_kwargs = _prepare_request(params, kwargs)
 
         r = self.request(
             "GET",
@@ -176,8 +174,7 @@ class Client(HTTPClient):
         **Learn more**: https://serpapi.com/account-api
         """
 
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params if params is not None else {}, **kwargs)
+        params, request_kwargs = _prepare_request(params, kwargs)
 
         r = self.request("GET", "/account.json", params=params, assert_200=True, **request_kwargs)
         return r.json()
@@ -191,6 +188,31 @@ def _pop_request_options(kwargs):
             request_kwargs[key] = kwargs.pop(key)
 
     return request_kwargs
+
+
+def _prepare_request(params, kwargs):
+    options = _pop_request_options(kwargs)
+    params = dict(params if params is not None else {}, **kwargs)
+    if b"api_key" in params:
+        params.setdefault("api_key", params.pop(b"api_key"))
+    return params, options
+
+
+def _prepare_search(client, params, kwargs):
+    params, options = _prepare_request(params, kwargs)
+    # A redirect can change the response URL, so capture the original key before sending.
+    key = params.get("api_key", client.api_key)
+    if key is None and "api_key" not in params:
+        defaults = getattr(client.session, "params", None)
+        if isinstance(defaults, _Mapping):
+            key = defaults.get("api_key", defaults.get(b"api_key"))
+
+    if options.get("proxies") is not None:
+        options["proxies"] = dict(options["proxies"])
+    if isinstance(options.get("cert"), list):
+        options["cert"] = tuple(options["cert"])
+    pagination = dict(options, params={"api_key": key})
+    return params, options, pagination
 
 
 def _async_response_json(response):
@@ -275,12 +297,11 @@ class AsyncClient(AsyncHTTPClient):
 
         **Learn more**: https://serpapi.com/search-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
 
         r = await self.request("GET", "/search", params=params, **request_kwargs)
 
-        return AsyncSerpResults.from_http_response(r, client=self, request_options=request_kwargs)
+        return AsyncSerpResults.from_http_response(r, client=self, request_options=pagination)
 
     async def extract(self, params: dict = None, **kwargs):
         """Extract content from a public URL using the Extract API. Use it with ``await``.
@@ -302,8 +323,7 @@ class AsyncClient(AsyncHTTPClient):
 
         **Learn more**: https://serpapi.com/search-archive-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
 
         try:
             search_id = params["search_id"]
@@ -315,7 +335,7 @@ class AsyncClient(AsyncHTTPClient):
         r = await self.request(
             "GET", f"/searches/{ search_id }", params=params, **request_kwargs
         )
-        return AsyncSerpResults.from_http_response(r, client=self, request_options=request_kwargs)
+        return AsyncSerpResults.from_http_response(r, client=self, request_options=pagination)
 
     async def upload_image(self, image, **kwargs):
         """Upload an image to SerpApi's Image API. Use it with ``await``.
@@ -353,8 +373,7 @@ class AsyncClient(AsyncHTTPClient):
 
         **Learn more**: https://serpapi.com/locations-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params, request_kwargs = _prepare_request(params, kwargs)
 
         r = await self.request(
             "GET",
@@ -373,8 +392,7 @@ class AsyncClient(AsyncHTTPClient):
 
         **Learn more**: https://serpapi.com/account-api
         """
-        request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params, request_kwargs = _prepare_request(params, kwargs)
 
         r = await self.request(
             "GET", "/account.json", params=params, assert_200=True, **request_kwargs

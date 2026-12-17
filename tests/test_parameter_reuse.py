@@ -127,6 +127,19 @@ def test_query_key_precedence(monkeypatch, constructor, overrides, expected):
     assert client.session.params == {"api_key": "session-key"}
 
 
+@pytest.mark.parametrize("key,expected", [(None, []), ("override", ["override"])])
+def test_keyword_overrides_bytes_key(monkeypatch, key, expected):
+    client = Client(api_key="client")
+    client.session.params = {"api_key": "session"}
+    sent = capture_requests(monkeypatch, client)
+    params = {b"api_key": "saved"}
+
+    client.search(params, api_key=key)
+
+    assert parse_qs(urlsplit(sent[0].url).query).get("api_key", []) == expected
+    assert params == {b"api_key": "saved"}
+
+
 @pytest.mark.parametrize("data", [
     UserDict({"api_key": "form-key"}), [(b"api_key", "form-key")],
 ])

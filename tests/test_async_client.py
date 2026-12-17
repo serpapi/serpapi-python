@@ -117,6 +117,37 @@ async def test_search_merges_session_defaults(server, constructor, overrides, ke
         assert client.session.params["gl"] == "us"
 
 
+@pytest.mark.parametrize("method,params", [
+    ("search", {"q": "coffee"}),
+    ("search_archive", {"search_id": "search-id"}),
+])
+@pytest.mark.parametrize("key,expected", [(None, []), ("override", ["override"])])
+async def test_pagination_keeps_search_settings_after_redirect(server, method, params, key, expected):
+    def handler(request):
+        if len(server.requests) == 1:
+            return httpx2.Response(302, headers={"Location": "/cached.json?api_key=other"})
+        return httpx2.Response(
+            200, json={"serpapi_pagination": {"next": "https://serpapi.com/search?start=10"}}
+        )
+
+    server.handler = handler
+    proxies = {"https": "http://original.invalid"}
+    async with serpapi.AsyncClient(api_key="client", timeout=30) as client:
+        client.session.params = {"api_key": "session"}
+        results = await getattr(client, method)(
+            params, api_key=key, proxies=proxies, timeout=7
+        )
+        proxies["https"] = "http://changed.invalid"
+        pages = [page async for page in results.yield_pages(max_pages=3)]
+
+    assert len(pages) == 3
+    assert [r.url.params.get_list("api_key") for r in server.requests] == [
+        expected, ["other"], expected, expected,
+    ]
+    assert server.sent_via == ["http://original.invalid"] * 4
+    assert all(r.extensions["timeout"]["read"] == 7 for r in server.requests)
+
+
 async def test_session_defaults_preserve_existing_query_bytes(server):
     raw = "q=iced%20tea&flag&x=1&z=2&x=3"
     server.handler = lambda request: httpx2.Response(
@@ -166,6 +197,12 @@ async def test_bytes_query_names_override_text_defaults(async_client, server, va
     await async_client.search({b"api_key": value, b"hl": None})
     assert server.last_request.url.params.get_list("api_key") == expected
     assert "hl" not in server.last_request.url.params
+
+
+@pytest.mark.parametrize("key,expected", [(None, []), ("override", ["override"])])
+async def test_keyword_overrides_bytes_key(async_client, server, key, expected):
+    await async_client.search({b"api_key": "saved"}, api_key=key)
+    assert server.last_request.url.params.get_list("api_key") == expected
 
 
 @pytest.mark.parametrize("method", ["search", "search_archive", "locations", "account"])

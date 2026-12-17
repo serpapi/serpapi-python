@@ -15,7 +15,7 @@ The client passes these keyword arguments to `requests.Session.request()`:
 
 | Option | Use |
 | --- | --- |
-| `timeout` | Set a different timeout, in seconds, for one request. |
+| `timeout` | Set the timeout in seconds for each request. |
 | `proxies` | Send the request through HTTP or HTTPS proxies. |
 | `verify` | Check the server's TLS certificate, or use a custom certificate authority bundle. |
 | `stream` | Set the `requests` streaming option. The client still reads the response before returning results. |
@@ -33,7 +33,7 @@ Set a default timeout when creating the client:
 client = serpapi.Client(api_key="secret_api_key", timeout=20)
 ```
 
-Override it for a single request:
+Override it for a search, including [later pages](pagination.md):
 
 ```python
 results = client.search(

@@ -7,6 +7,8 @@ description: "Collect additional pages with SerpResults helpers or engine-specif
 
 Pagination means fetching more than one page of search results. If a JSON response includes a next-page link in `serpapi_pagination`, you can read it with `results.next_page_url` or fetch pages with `next_page()` and `yield_pages()`.
 
+Both `Client` and `AsyncClient` reuse the API key and [request options](request-options.md) from the original `search()` or `search_archive()` call. For example, if you pass `api_key` and `timeout=5` to `search()`, each later page uses that key and a five-second timeout. Passing `api_key=None` omits the key on every page.
+
 The examples below use a client created as shown in [Client Usage](client-usage.md#create-a-client).
 
 ## Fetch One More Page

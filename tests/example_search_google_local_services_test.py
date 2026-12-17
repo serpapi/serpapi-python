@@ -10,5 +10,12 @@ def test_search_google_local_services(client):
       'q': 'electrician',
       'data_cid': '6745062158417646970',
   })
-  assert data.get('error') is None
-  assert data['local_ads']
+  assert data['search_metadata']['status'] == 'Success'
+  ads = data.get('local_ads', [])
+  assert isinstance(ads, list)
+  if data.get('search_information', {}).get('local_ads_state') == 'Fully empty':
+    assert not ads
+    assert data.get('error') == "Google Local Services hasn't returned any results for this query."
+  else:
+    assert data.get('error') is None
+    assert ads

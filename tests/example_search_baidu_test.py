@@ -4,6 +4,7 @@ import os
 import serpapi
 
 
+@pytest.mark.live
 def test_search_baidu(client):
   data = client.search({
       'engine': 'baidu',

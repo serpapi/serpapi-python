@@ -3,6 +3,7 @@ import pytest
 import os
 import serpapi
 
+@pytest.mark.live
 def test_search_google_jobs(client):
   data = client.search({
       'engine': 'google_jobs',

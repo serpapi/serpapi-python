@@ -1,4 +1,5 @@
 import json
+import pickle
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -6,6 +7,28 @@ import pytest
 import requests
 
 import serpapi
+
+
+def test_unpickled_results_paginate_with_reattached_client(monkeypatch):
+    first = requests.Response()
+    first.status_code = 200
+    first._content = b'{"serpapi_pagination":{"next":"https://serpapi.com/search?start=10"}}'
+    second = requests.Response()
+    second.status_code = 200
+    second._content = b'{"page":2}'
+    send = Mock(side_effect=[first, second])
+    monkeypatch.setattr(requests.Session, "send", send)
+
+    results = serpapi.search(q="coffee", api_key="original-key", timeout=5)
+    saved = pickle.dumps(results)
+    assert b"original-key" not in saved
+    restored = pickle.loads(saved)
+    restored.client = serpapi.Client(api_key="new-key", timeout=10)
+
+    assert restored.next_page()["page"] == 2
+    args, options = send.call_args
+    assert parse_qs(urlsplit(args[0].url).query) == {"start": ["10"], "api_key": ["new-key"]}
+    assert options["timeout"] == 10
 
 
 @pytest.mark.parametrize("constructor,overrides,expected", [

@@ -18,6 +18,7 @@ class _BaseSerpResults(UserDict):
 
     def __setstate__(self, state):
         self.data = state
+        self._next_page_kwargs = {"params": {}}
 
     def __repr__(self):
         """The visual representation of the data, which is pretty printed, for

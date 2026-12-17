@@ -236,6 +236,26 @@ async def test_async_results_are_not_sync_paginators(async_client, server):
     assert restored.as_dict() == {"page": 1}
 
 
+async def test_unpickled_results_paginate_with_reattached_client(async_client, server):
+    server.handler = lambda request: httpx2.Response(
+        200, json={"serpapi_pagination": {"next": "https://serpapi.com/search?start=10"}}
+    )
+    results = await async_client.search(q="coffee", api_key="original-key", timeout=5)
+    saved = pickle.dumps(results)
+    assert b"original-key" not in saved
+    restored = pickle.loads(saved)
+
+    server.handler = lambda request: httpx2.Response(200, json={"page": 2})
+    async with serpapi.AsyncClient(api_key="new-key", timeout=10) as client:
+        restored.client = client
+        page = await restored.next_page()
+
+    assert page["page"] == 2
+    assert server.last_request.url.params.get_list("api_key") == ["new-key"]
+    assert server.last_request.url.params["start"] == "10"
+    assert server.last_request.extensions["timeout"]["read"] == 10
+
+
 @pytest.mark.parametrize(
     ("output", "content_type"), [("html", "text/html"), ("md", "text/markdown")]
 )

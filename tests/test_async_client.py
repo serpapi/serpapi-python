@@ -200,13 +200,17 @@ async def test_auth_resolves_a_new_key_for_each_page(server):
     assert [r.url.params.get_list("api_key") for r in server.requests] == [["1"], ["2"]]
 
 
-async def test_other_origin_does_not_inherit_the_search_key(async_client, server):
+@pytest.mark.parametrize("client_key,overrides", [
+    (None, {}), ("client", {}), ("client", {"api_key": "caller"}),
+])
+async def test_other_origin_does_not_inherit_the_search_key(server, client_key, overrides):
     server.handler = lambda request: httpx2.Response(200, json={
         "serpapi_pagination": {"next": "https://other.example.test/search?start=10"}
     })
-    async_client.session.params = {"api_key": "session"}
-    result = await async_client.search(q="coffee", api_key="caller")
-    await result.next_page()
+    async with serpapi.AsyncClient(api_key=client_key) as client:
+        client.session.params = {"api_key": "session"}
+        result = await client.search(q="coffee", **overrides)
+        await result.next_page()
     assert "api_key" not in server.last_request.url.params
 
 

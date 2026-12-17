@@ -7,6 +7,7 @@ from requests.exceptions import InvalidURL
 from urllib3.exceptions import LocationValueError
 from urllib3.util import parse_url
 
+from .http import HTTPClient
 from .textui import prettify_json
 from .utils import _response_json
 
@@ -74,13 +75,13 @@ class _BaseSerpResults(UserDict):
             if self._pagination_key is None:
                 link = url._replace(query="&".join(without_key)).geturl()
             return link, {"api_key": None}  # Don't append a client or session key.
-        if self._pagination_key is _UNSET:
-            return link, {}
         if self._pagination_key is not None:
-            base = self.client.BASE_DOMAIN
+            base = getattr(self.client, "BASE_DOMAIN", HTTPClient.BASE_DOMAIN)
             destination = link if link.startswith("http") else base + link
             if _origin(destination) != _origin(base):
                 return link, {"api_key": None}
+        if self._pagination_key is _UNSET:
+            return link, {}
         return link, {"api_key": self._pagination_key}
 
     @classmethod

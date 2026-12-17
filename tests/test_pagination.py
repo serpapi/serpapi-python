@@ -166,9 +166,13 @@ def test_malformed_pagination_link_preserves_requests_error(monkeypatch, link):
     ("http://api.example.test", False),
     ("https://other.example.test", False),
 ])
-def test_per_call_pagination_key_is_scoped_to_api_origin(monkeypatch, origin, forward):
-    client = serpapi.Client()
+@pytest.mark.parametrize("source", ["per-call", "client", "session"])
+def test_pagination_key_is_scoped_to_api_origin(monkeypatch, origin, forward, source):
+    client = serpapi.Client(api_key="fixture" if source == "client" else None)
     client.BASE_DOMAIN = "https://api.example.test"
+    if source == "session":
+        client.session.params = {"api_key": "fixture"}
+    overrides = {"api_key": "fixture"} if source == "per-call" else {}
     response = requests.Response()
     response.status_code = 200
     response._content = json.dumps({
@@ -176,7 +180,7 @@ def test_per_call_pagination_key_is_scoped_to_api_origin(monkeypatch, origin, fo
     }).encode()
     send = Mock(return_value=response)
     monkeypatch.setattr(client.session, "send", send)
-    client.search(q="coffee", api_key="fixture").next_page()
+    client.search(q="coffee", **overrides).next_page()
     assert ("api_key" in parse_qs(urlsplit(send.call_args[0][0].url).query)) == forward
 
 

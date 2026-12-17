@@ -7,7 +7,7 @@ description: "Collect additional pages with SerpResults helpers or engine-specif
 
 Pagination means fetching more than one page of search results. If a JSON response includes a next-page link in `serpapi_pagination`, you can read it with `results.next_page_url` or fetch pages with `next_page()` and `yield_pages()`.
 
-With `Client` and `AsyncClient`, a key already in a next-page link applies to that page. On keyless links, `next_page()` and `yield_pages()` reuse the `api_key` you passed to `search()` or `search_archive()`, but never forward that override to a different API origin. Without an override, each page uses the current client or session credentials. Passing `api_key=None` omits the key on every page, even when the link includes one.
+With `Client` and `AsyncClient`, a key already in a next-page link applies to that page. On keyless links to the same API origin, `next_page()` and `yield_pages()` use the `api_key` you passed to `search()` or `search_archive()`, or the current client or session key if you didn't pass one. The SDK does not add any of those keys when the scheme, host, or port changes. Passing `api_key=None` omits the key on every page, even when the link includes one.
 
 Per-call [request options](request-options.md) such as `timeout` and `proxies` apply only to the initial request. Set defaults on the client or session when they should apply to later pages too.
 

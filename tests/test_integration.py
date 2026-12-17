@@ -16,9 +16,10 @@ def test_basic_import():
     import serpapi
 
 
-def test_entrypoints(client):
+def test_entrypoints():
     """Test that pure references to the publicly accessible API surface introduces no errors."""
 
+    client = serpapi.Client(api_key="test-key")
     for api in [client, serpapi]:
         assert api.account
         assert api.search
@@ -26,6 +27,7 @@ def test_entrypoints(client):
         assert api.locations
 
 
+@pytest.mark.live
 def test_locations_query_limit_and_shape(client):
     locations = client.locations(q="Austin", limit=5)
 
@@ -51,6 +53,7 @@ def test_locations_query_limit_and_shape(client):
     )
 
 
+@pytest.mark.live
 def test_search_accepts_location_from_locations_api(client):
     locations = client.locations(q="Austin", limit=1)
     location_name = locations[0]["canonical_name"]
@@ -63,12 +66,14 @@ def test_search_accepts_location_from_locations_api(client):
     assert "United States" in search["search_parameters"]["location_used"]
 
 
+@pytest.mark.live
 def test_account_without_credentials():
     """Ensure that an HTTPError is raised when account is accessed without API Credentials."""
     with pytest.raises(serpapi.HTTPError):
         serpapi.account()
 
 
+@pytest.mark.live
 def test_account_with_bad_credentials(invalid_key_client):
     """Ensure that an HTTPError is raised when account is accessed with invalid API Credentials."""
     with pytest.raises(serpapi.HTTPError) as exc_info:
@@ -77,6 +82,7 @@ def test_account_with_bad_credentials(invalid_key_client):
     assert exc_info.value.response.status_code == 401
 
 
+@pytest.mark.live
 def test_account_with_credentials(client):
     """Ensure that account appears to be returning valid data if the API Key is correct."""
     account = client.account()
@@ -85,6 +91,7 @@ def test_account_with_credentials(client):
     assert isinstance(account, dict)
 
 
+@pytest.mark.live
 def test_search_with_missing_params(client):
     with pytest.raises(serpapi.HTTPError) as exc_info:
         client.search({ "q": "" })
@@ -93,16 +100,19 @@ def test_search_with_missing_params(client):
     assert "Missing query `q` parameter" in exc_info.value.error
 
 
+@pytest.mark.live
 def test_coffee_search(coffee_search):
     assert isinstance(coffee_search, serpapi.SerpResults)
     assert hasattr(coffee_search, "__getitem__")
 
 
+@pytest.mark.live
 def test_coffee_search_as_dict(coffee_search):
     d = coffee_search.as_dict()
     assert isinstance(d, dict)
 
 
+@pytest.mark.live
 def test_search_output_html_contains_raw_html_document(coffee_search_html):
     assert isinstance(coffee_search_html, str)
     assert "<html" in coffee_search_html.lower()
@@ -111,6 +121,7 @@ def test_search_output_html_contains_raw_html_document(coffee_search_html):
     assert not hasattr(coffee_search_html, "next_page_url")
 
 
+@pytest.mark.live
 def test_next_page_url_uses_serpapi_pagination_next(coffee_search):
     next_page_url = coffee_search.next_page_url
 
@@ -119,6 +130,7 @@ def test_next_page_url_uses_serpapi_pagination_next(coffee_search):
     assert _query_param(next_page_url, "api_key") is None
 
 
+@pytest.mark.live
 def test_yield_pages_returns_unique_search_pages(coffee_search):
     max_pages = 3
     pages = list(coffee_search.yield_pages(max_pages=max_pages))
@@ -130,6 +142,7 @@ def test_yield_pages_returns_unique_search_pages(coffee_search):
     assert int(pages[2]["search_parameters"]["start"]) == 20
 
 
+@pytest.mark.live
 def test_next_page_advances_start_and_returns_new_results(coffee_search):
     next_page = coffee_search.next_page()
 
@@ -143,6 +156,7 @@ def test_next_page_advances_start_and_returns_new_results(coffee_search):
         assert int(page_number) == 2
 
 
+@pytest.mark.live
 def test_search_archive_round_trips_search_id(client, coffee_search):
     search_id = coffee_search["search_metadata"]["id"]
 
@@ -152,6 +166,7 @@ def test_search_archive_round_trips_search_id(client, coffee_search):
     assert archived_search["search_metadata"]["id"] == search_id
 
 
+@pytest.mark.live
 def test_search_function_signature(coffee_params, client):
     s = client.search(coffee_params)
     assert s["search_metadata"]["id"]

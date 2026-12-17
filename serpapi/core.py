@@ -13,9 +13,9 @@ from .models import AsyncSerpResults, SerpResults
 from .utils import _response_json
 
 if sys.version_info >= (3, 8):
-    from typing import Final, Literal
+    from typing import Final, Literal, Protocol
 elif TYPE_CHECKING:
-    from typing_extensions import Final, Literal
+    from typing_extensions import Final, Literal, Protocol
 else:
     Final = Any
 
@@ -24,7 +24,10 @@ if TYPE_CHECKING or sys.version_info >= (3, 8):
     _Json = Literal["json"]
 
 if TYPE_CHECKING:
-    _Image = Union[str, os.PathLike[str], os.PathLike[bytes], BinaryIO]
+    class _BinaryReader(Protocol):
+        def read(self) -> bytes: ...
+
+    _Image = Union[str, os.PathLike[str], os.PathLike[bytes], _BinaryReader]
 else:
     _Image = Union[str, os.PathLike, BinaryIO]
 
@@ -47,17 +50,17 @@ class Client(HTTPClient):
     def __repr__(self) -> str:
         return "<SerpApi Client>"
 
+    # With explicit output, **dict[str, str] must not have to match a named
+    # params argument. Only infer default JSON when params is absent or None.
     @overload
-    def search(self, params: _Params = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    def search(self, __params: _Params = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
-    def search(self, params: None = None, *, output: "_Json" = "json", **kwargs: Any) -> SerpResults: ...
+    def search(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
 
     @overload
-    def search(self, params: _Params, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+    def search(self, __params: _Params = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
 
-    # A positional-only fallback lets **dict[str, str] supply arbitrary engine
-    # options without requiring every value to match the named params argument.
     @overload
     def search(self, __params: _Params = None, **kwargs: Any) -> Union[SerpResults, str]: ...
 
@@ -93,13 +96,13 @@ class Client(HTTPClient):
         return SerpResults.from_http_response(r, client=self)
 
     @overload
-    def extract(self, params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    def extract(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
-    def extract(self, params: None = None, *, output: "_Json" = "json", **kwargs: Any) -> SerpResults: ...
+    def extract(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
 
     @overload
-    def extract(self, params: _Input, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+    def extract(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
 
     @overload
     def extract(self, __params: _Input = None, **kwargs: Any) -> Union[SerpResults, str]: ...
@@ -131,13 +134,13 @@ class Client(HTTPClient):
         return self.search(params, **kwargs)
 
     @overload
-    def search_archive(self, params: _Params = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    def search_archive(self, __params: _Params = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
-    def search_archive(self, params: None = None, *, output: "_Json" = "json", **kwargs: Any) -> SerpResults: ...
+    def search_archive(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
 
     @overload
-    def search_archive(self, params: _Params, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+    def search_archive(self, __params: _Params = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
 
     @overload
     def search_archive(self, __params: _Params = None, **kwargs: Any) -> Union[SerpResults, str]: ...
@@ -219,6 +222,12 @@ class Client(HTTPClient):
             if image_file is not None:
                 image_file.close()
 
+    @overload
+    def locations(self, params: _Params, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
+    @overload
+    def locations(self, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
     def locations(self, params: _Params = None, **kwargs: Any) -> List[Dict[str, Any]]:
         """Get a list of supported Google locations.
 
@@ -248,6 +257,12 @@ class Client(HTTPClient):
             **request_kwargs,
         )
         return r.json()
+
+    @overload
+    def account(self, params: _Params, **kwargs: Any) -> Dict[str, Any]: ...
+
+    @overload
+    def account(self, **kwargs: Any) -> Dict[str, Any]: ...
 
     def account(self, params: _Params = None, **kwargs: Any) -> Dict[str, Any]:
         """Get SerpApi account information.
@@ -352,13 +367,13 @@ class AsyncClient(AsyncHTTPClient):
         return "<SerpApi AsyncClient>"
 
     @overload
-    async def search(self, params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    async def search(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
-    async def search(self, params: None = None, *, output: "_Json" = "json", **kwargs: Any) -> AsyncSerpResults: ...
+    async def search(self, params: None = None, *, output: None = None, **kwargs: Any) -> AsyncSerpResults: ...
 
     @overload
-    async def search(self, params: _Input, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
+    async def search(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
 
     @overload
     async def search(self, __params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]: ...
@@ -383,13 +398,13 @@ class AsyncClient(AsyncHTTPClient):
         return AsyncSerpResults.from_http_response(r, client=self)
 
     @overload
-    async def extract(self, params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    async def extract(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
-    async def extract(self, params: None = None, *, output: "_Json" = "json", **kwargs: Any) -> AsyncSerpResults: ...
+    async def extract(self, params: None = None, *, output: None = None, **kwargs: Any) -> AsyncSerpResults: ...
 
     @overload
-    async def extract(self, params: _Input, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
+    async def extract(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
 
     @overload
     async def extract(self, __params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]: ...
@@ -407,13 +422,13 @@ class AsyncClient(AsyncHTTPClient):
         return await self.search(params, **kwargs)
 
     @overload
-    async def search_archive(self, params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    async def search_archive(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
-    async def search_archive(self, params: None = None, *, output: "_Json" = "json", **kwargs: Any) -> AsyncSerpResults: ...
+    async def search_archive(self, params: None = None, *, output: None = None, **kwargs: Any) -> AsyncSerpResults: ...
 
     @overload
-    async def search_archive(self, params: _Input, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
+    async def search_archive(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
 
     @overload
     async def search_archive(self, __params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]: ...
@@ -469,6 +484,12 @@ class AsyncClient(AsyncHTTPClient):
         )
         return _async_response_json(r)
 
+    @overload
+    async def locations(self, params: _Input, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
+    @overload
+    async def locations(self, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
     async def locations(self, params: _Input = None, **kwargs: Any) -> List[Dict[str, Any]]:
         """Get a list of supported Google locations. Use it with ``await``.
 
@@ -488,6 +509,12 @@ class AsyncClient(AsyncHTTPClient):
             **request_kwargs,
         )
         return _async_response_json(r)
+
+    @overload
+    async def account(self, params: _Input, **kwargs: Any) -> Dict[str, Any]: ...
+
+    @overload
+    async def account(self, **kwargs: Any) -> Dict[str, Any]: ...
 
     async def account(self, params: _Input = None, **kwargs: Any) -> Dict[str, Any]:
         """Get SerpApi account information. Use it with ``await``.

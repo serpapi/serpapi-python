@@ -15,7 +15,7 @@ The client passes these keyword arguments to `requests.Session.request()`:
 
 | Option | Use |
 | --- | --- |
-| `timeout` | Set the timeout in seconds for each request. |
+| `timeout` | Set a different timeout, in seconds, for one request. |
 | `proxies` | Send the request through HTTP or HTTPS proxies. |
 | `verify` | Check the server's TLS certificate, or use a custom certificate authority bundle. |
 | `stream` | Set the `requests` streaming option. The client still reads the response before returning results. |
@@ -33,7 +33,7 @@ Set a default timeout when creating the client:
 client = serpapi.Client(api_key="secret_api_key", timeout=20)
 ```
 
-Override it for a search, including [later pages](pagination.md):
+Override it for a single request:
 
 ```python
 results = client.search(
@@ -131,4 +131,4 @@ results = client.search(params, location="Austin, Texas", timeout=10)
 
 In this example, `location` is added to the SerpApi request parameters, while `timeout` is passed to `requests`.
 
-For searches, a per-call `api_key` overrides the client's key, which in turn overrides a key in `client.session.params`. Pass `api_key=None` to omit the key for that search.
+A per-call `api_key` overrides the client's key, which in turn overrides a key in `client.session.params`. Pass `api_key=None` to omit the SDK's key. Image uploads send an explicit or client key as a form field rather than adding a second key to the query. See [Pagination](pagination.md) for how later pages choose a key.

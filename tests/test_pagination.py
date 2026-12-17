@@ -37,7 +37,7 @@ def test_unpickled_results_paginate_with_reattached_client(monkeypatch):
     ("client", {"api_key": "per-call"}, ["per-call"]),
     ("client", {"api_key": None}, []),
 ])
-def test_pagination_keeps_search_settings_after_redirect(
+def test_pagination_resolves_credentials_after_redirect(
     monkeypatch, constructor, overrides, expected
 ):
     client = serpapi.Client(api_key=constructor, timeout=30)
@@ -63,16 +63,18 @@ def test_pagination_keeps_search_settings_after_redirect(
 
     monkeypatch.setattr(client.session.get_adapter(client.BASE_DOMAIN), "send", send)
     results = client.search(q="coffee", timeout=None, verify=False, **overrides)
-    client.api_key = "changed"
-    client.session.params["api_key"] = "changed"
+    if constructor is not None:
+        client.api_key = "new-client"
+    client.session.params["api_key"] = "new-session"
 
     assert results.next_page()
-    assert [keys for keys, _ in sent] == [expected, [], expected]
-    assert sent[-1][1]["timeout"] is None
-    assert sent[-1][1]["verify"] is False
+    next_keys = expected if overrides else ["new-client" if constructor else "new-session"]
+    assert [keys for keys, _ in sent] == [expected, [], next_keys]
+    assert [options["timeout"] for _, options in sent] == [None, None, 30]
+    assert [options["verify"] for _, options in sent] == [False, False, True]
 
 
-def test_archive_pagination_keeps_options_without_request_metadata(monkeypatch):
+def test_archive_keeps_only_explicit_key_without_request_metadata(monkeypatch):
     client = serpapi.Client(api_key="client")
     client.session.trust_env = False
     proxies = {"https": "http://original.invalid"}
@@ -90,11 +92,92 @@ def test_archive_pagination_keeps_options_without_request_metadata(monkeypatch):
     cert[0] = "changed.pem"
 
     assert len(list(results.yield_pages(max_pages=3))) == 3
-    for args, options in send.call_args_list:
+    for args, _ in send.call_args_list:
         assert parse_qs(urlsplit(args[0].url).query)["api_key"] == ["override"]
-        assert options["proxies"]["https"] == "http://original.invalid"
-        assert tuple(options["cert"]) == ("client.pem", "client.key")
-        assert options["stream"] is True
+    for _, options in send.call_args_list[1:]:
+        assert not options["proxies"]
+        assert options["cert"] is None
+        assert options["stream"] is False
+
+
+@pytest.mark.parametrize("overrides,link_keys,last_keys", [
+    ({}, ["link"], ["constructor"]),
+    ({"api_key": "override"}, ["link"], ["override"]),
+    ({"api_key": None}, [], []),
+])
+def test_key_in_next_link_applies_only_to_that_page(monkeypatch, overrides, link_keys, last_keys):
+    client = serpapi.Client(api_key="constructor")
+    client.session.params = {b"api_key": "session"}
+    raw = "q=iced%20tea&flag&x=1&z=2&x=3"
+    links = iter(["https://serpapi.com/search?" + raw + "&%61pi_key=link", "/search?start=20", None])
+    sent = []
+
+    def send(request, **kwargs):
+        sent.append(urlsplit(request.url).query)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({"serpapi_pagination": {"next": next(links)}}).encode()
+        return response
+
+    monkeypatch.setattr(client.session, "send", send)
+    pages = list(client.search(q="coffee", **overrides).yield_pages(max_pages=3))
+    assert len(pages) == 3
+    assert sent[1].startswith(raw)
+    assert [parse_qs(query).get("api_key", []) for query in sent[1:]] == [link_keys, last_keys]
+
+
+@pytest.mark.parametrize("method,params", [
+    ("search", {"q": "coffee"}),
+    ("search_archive", {"search_id": "archive"}),
+])
+def test_request_override_can_consume_the_callers_key(monkeypatch, method, params):
+    class CustomClient(serpapi.Client):
+        def request(self, method, path, params, **kwargs):
+            params["used_key"] = params.pop("api_key", "fallback")
+            return super().request(method, path, params, **kwargs)
+
+    client = CustomClient()
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b'{"serpapi_pagination":{"next":"/search?start=10"}}'
+    send = Mock(return_value=response)
+    monkeypatch.setattr(client.session, "send", send)
+    getattr(client, method)(params, api_key="caller").next_page()
+    assert [parse_qs(urlsplit(args[0].url).query)["used_key"] for args, _ in send.call_args_list] == [
+        ["caller"], ["caller"],
+    ]
+
+
+@pytest.mark.parametrize("link", ["https://[::1/search", "https://serpapi.com:99999/search"])
+def test_malformed_pagination_link_preserves_requests_error(monkeypatch, link):
+    client = serpapi.Client()
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps({"serpapi_pagination": {"next": link}}).encode()
+    monkeypatch.setattr(client.session, "send", Mock(return_value=response))
+    result = client.search(q="coffee", api_key="caller")
+    with pytest.raises(requests.exceptions.InvalidURL):
+        result.next_page()
+
+
+@pytest.mark.parametrize("origin,forward", [
+    ("https://api.example.test:443", True),
+    ("https://api.example.test:8443", False),
+    ("http://api.example.test", False),
+    ("https://other.example.test", False),
+])
+def test_per_call_pagination_key_is_scoped_to_api_origin(monkeypatch, origin, forward):
+    client = serpapi.Client()
+    client.BASE_DOMAIN = "https://api.example.test"
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps({
+        "serpapi_pagination": {"next": origin + "/search?start=10"}
+    }).encode()
+    send = Mock(return_value=response)
+    monkeypatch.setattr(client.session, "send", send)
+    client.search(q="coffee", api_key="fixture").next_page()
+    assert ("api_key" in parse_qs(urlsplit(send.call_args[0][0].url).query)) == forward
 
 
 def test_module_search_keeps_key_with_mock_response(monkeypatch):

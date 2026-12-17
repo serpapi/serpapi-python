@@ -143,11 +143,12 @@ def test_keyword_overrides_bytes_key(monkeypatch, key, expected):
 @pytest.mark.parametrize("data", [
     UserDict({"api_key": "form-key"}), [(b"api_key", "form-key")],
 ])
-def test_form_key_suppresses_only_session_key(monkeypatch, data):
+@pytest.mark.parametrize("params", [{}, []])
+def test_form_key_suppresses_only_session_key(monkeypatch, data, params):
     client = Client()
     client.session.params = {"api_key": "session-key", "hl": "en"}
     sent = capture_requests(monkeypatch, client)
-    client.request("POST", "/example", {}, data=data)
+    client.request("POST", "/example", params, data=data)
     assert parse_qs(urlsplit(sent[0].url).query) == {"hl": ["en"]}
     assert parse_qs(sent[0].body) == {"api_key": ["form-key"]}
     assert client.session.params == {"api_key": "session-key", "hl": "en"}

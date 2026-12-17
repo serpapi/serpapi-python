@@ -122,7 +122,7 @@ async def test_search_merges_session_defaults(server, constructor, overrides, ke
     ("search_archive", {"search_id": "search-id"}),
 ])
 @pytest.mark.parametrize("key,expected", [(None, []), ("override", ["override"])])
-async def test_pagination_keeps_search_settings_after_redirect(server, method, params, key, expected):
+async def test_pagination_keeps_only_explicit_key_after_redirect(server, method, params, key, expected):
     def handler(request):
         if len(server.requests) == 1:
             return httpx2.Response(302, headers={"Location": "/cached.json?api_key=other"})
@@ -144,8 +144,70 @@ async def test_pagination_keeps_search_settings_after_redirect(server, method, p
     assert [r.url.params.get_list("api_key") for r in server.requests] == [
         expected, ["other"], expected, expected,
     ]
-    assert server.sent_via == ["http://original.invalid"] * 4
-    assert all(r.extensions["timeout"]["read"] == 7 for r in server.requests)
+    assert server.sent_via == ["http://original.invalid"] * 2 + [None, None]
+    assert [r.extensions["timeout"]["read"] for r in server.requests] == [7, 7, 30, 30]
+
+
+@pytest.mark.parametrize("overrides,keyless,keyed", [
+    ({}, ["second"], ["link"]),
+    ({"api_key": "caller"}, ["caller"], ["link"]),
+    ({"api_key": None}, [], []),
+])
+async def test_pagination_uses_current_session_key_and_respects_keyed_link(server, overrides, keyless, keyed):
+    raw = "q=iced%20tea&flag&x=1&z=2&x=3"
+    links = iter(["/search?start=10", "/search?" + raw + "&%61pi_key=link", "/search?start=30", None])
+    server.handler = lambda request: httpx2.Response(200, json={"serpapi_pagination": {"next": next(links)}})
+    async with serpapi.AsyncClient() as client:
+        client.session.params = {"api_key": "first"}
+        result = await client.search(q="coffee", **overrides)
+        client.session.params = {"api_key": "second"}
+        pages = [page async for page in result.yield_pages(max_pages=4)]
+    assert len(pages) == 4
+    assert server.requests[2].url.query.startswith(raw.encode("ascii"))
+    assert [r.url.params.get_list("api_key") for r in server.requests[1:]] == [keyless, keyed, keyless]
+
+
+@pytest.mark.parametrize("method,params", [
+    ("search", {"q": "coffee"}),
+    ("search_archive", {"search_id": "archive"}),
+])
+async def test_request_override_can_rotate_keys_between_pages(server, method, params):
+    keys = iter(["first", "second"])
+
+    class CustomClient(serpapi.AsyncClient):
+        async def request(self, method, path, params, **kwargs):
+            params.setdefault("api_key", next(keys))
+            return await super().request(method, path, params, **kwargs)
+
+    server.handler = lambda request: httpx2.Response(200, json={"serpapi_pagination": {"next": "/search?start=10"}})
+    async with CustomClient() as client:
+        result = await getattr(client, method)(params)
+        await result.next_page()
+    assert [r.url.params.get_list("api_key") for r in server.requests] == [["first"], ["second"]]
+
+
+async def test_auth_resolves_a_new_key_for_each_page(server):
+    class RotatingAuth(httpx2.Auth):
+        def auth_flow(self, request):
+            request.url = request.url.copy_add_param("api_key", str(len(server.requests) + 1))
+            yield request
+
+    server.handler = lambda request: httpx2.Response(200, json={"serpapi_pagination": {"next": "/search?start=10"}})
+    async with serpapi.AsyncClient() as client:
+        client.session.auth = RotatingAuth()
+        result = await client.search(q="coffee")
+        await result.next_page()
+    assert [r.url.params.get_list("api_key") for r in server.requests] == [["1"], ["2"]]
+
+
+async def test_other_origin_does_not_inherit_the_search_key(async_client, server):
+    server.handler = lambda request: httpx2.Response(200, json={
+        "serpapi_pagination": {"next": "https://other.example.test/search?start=10"}
+    })
+    async_client.session.params = {"api_key": "session"}
+    result = await async_client.search(q="coffee", api_key="caller")
+    await result.next_page()
+    assert "api_key" not in server.last_request.url.params
 
 
 async def test_session_defaults_preserve_existing_query_bytes(server):

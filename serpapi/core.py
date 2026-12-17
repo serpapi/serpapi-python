@@ -2,13 +2,12 @@ import asyncio
 import io
 import json
 import os
-from collections.abc import Mapping as _Mapping
 
 import requests
 
 from .http import AsyncHTTPClient, HTTPClient
 from .exceptions import SearchIDNotProvided
-from .models import AsyncSerpResults, SerpResults
+from .models import AsyncSerpResults, SerpResults, _UNSET
 from .utils import _response_json
 
 
@@ -46,11 +45,11 @@ class Client(HTTPClient):
 
         **Learn more**: https://serpapi.com/search-api
         """
-        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
+        params, request_kwargs, api_key = _prepare_search(params, kwargs)
 
         r = self.request("GET", "/search", params=params, **request_kwargs)
 
-        return SerpResults.from_http_response(r, client=self, request_options=pagination)
+        return SerpResults.from_http_response(r, client=self, api_key=api_key)
 
     def extract(self, params: dict = None, **kwargs):
         """Extract content from a public URL using the Extract API.
@@ -86,7 +85,7 @@ class Client(HTTPClient):
 
         **Learn more**: https://serpapi.com/search-archive-api
         """
-        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
+        params, request_kwargs, api_key = _prepare_search(params, kwargs)
 
         try:
             search_id = params["search_id"]
@@ -96,7 +95,7 @@ class Client(HTTPClient):
             )
 
         r = self.request("GET", f"/searches/{ search_id }", params=params, **request_kwargs)
-        return SerpResults.from_http_response(r, client=self, request_options=pagination)
+        return SerpResults.from_http_response(r, client=self, api_key=api_key)
 
     def upload_image(self, image, **kwargs):
         """Upload an image to SerpApi's Image API.
@@ -198,21 +197,9 @@ def _prepare_request(params, kwargs):
     return params, options
 
 
-def _prepare_search(client, params, kwargs):
+def _prepare_search(params, kwargs):
     params, options = _prepare_request(params, kwargs)
-    # A redirect can change the response URL, so capture the original key before sending.
-    key = params.get("api_key", client.api_key)
-    if key is None and "api_key" not in params:
-        defaults = getattr(client.session, "params", None)
-        if isinstance(defaults, _Mapping):
-            key = defaults.get("api_key", defaults.get(b"api_key"))
-
-    if options.get("proxies") is not None:
-        options["proxies"] = dict(options["proxies"])
-    if isinstance(options.get("cert"), list):
-        options["cert"] = tuple(options["cert"])
-    pagination = dict(options, params={"api_key": key})
-    return params, options, pagination
+    return params, options, params.get("api_key", _UNSET)
 
 
 def _async_response_json(response):
@@ -297,11 +284,11 @@ class AsyncClient(AsyncHTTPClient):
 
         **Learn more**: https://serpapi.com/search-api
         """
-        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
+        params, request_kwargs, api_key = _prepare_search(params, kwargs)
 
         r = await self.request("GET", "/search", params=params, **request_kwargs)
 
-        return AsyncSerpResults.from_http_response(r, client=self, request_options=pagination)
+        return AsyncSerpResults.from_http_response(r, client=self, api_key=api_key)
 
     async def extract(self, params: dict = None, **kwargs):
         """Extract content from a public URL using the Extract API. Use it with ``await``.
@@ -323,7 +310,7 @@ class AsyncClient(AsyncHTTPClient):
 
         **Learn more**: https://serpapi.com/search-archive-api
         """
-        params, request_kwargs, pagination = _prepare_search(self, params, kwargs)
+        params, request_kwargs, api_key = _prepare_search(params, kwargs)
 
         try:
             search_id = params["search_id"]
@@ -335,7 +322,7 @@ class AsyncClient(AsyncHTTPClient):
         r = await self.request(
             "GET", f"/searches/{ search_id }", params=params, **request_kwargs
         )
-        return AsyncSerpResults.from_http_response(r, client=self, request_options=pagination)
+        return AsyncSerpResults.from_http_response(r, client=self, api_key=api_key)
 
     async def upload_image(self, image, **kwargs):
         """Upload an image to SerpApi's Image API. Use it with ``await``.

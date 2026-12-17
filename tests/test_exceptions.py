@@ -40,15 +40,20 @@ def test_transport_errors_are_translated(monkeypatch, cause, expected):
 
 def assert_api_key_hidden(error):
     printed = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    assert "test-key" not in str(error)
     assert "test-key" not in repr(error)
+    assert "test-key" not in repr(error.args)
     assert "test-key" not in printed
+    assert printed.count(str(error)) == 1
 
 
-def test_http_error_does_not_include_the_api_key(monkeypatch):
+@pytest.mark.parametrize("key_name", ["api_key", "Api_Key"])
+def test_http_error_does_not_include_the_api_key(monkeypatch, key_name):
     response = requests.Response()
     response.status_code = 401
     response.reason = "Unauthorized"
-    response.url = "https://serpapi.com/search?engine=google&q=coffee&api_key=test-key"
+    response.url = f"https://serpapi.com/search?engine=google&q=coffee&{key_name}=test-key"
+    response.request = requests.Request("GET", response.url).prepare()
     response._content = b'{"error": "Invalid API key."}'
     client = serpapi.Client(api_key="test-key")
     monkeypatch.setattr(client.session, "request", Mock(return_value=response))
@@ -58,9 +63,35 @@ def test_http_error_does_not_include_the_api_key(monkeypatch):
 
     assert str(exc_info.value) == (
         "401 Client Error: Unauthorized for url: "
-        "https://serpapi.com/search?engine=google&q=coffee&api_key=<redacted>"
+        f"https://serpapi.com/search?engine=google&q=coffee&{key_name}=<redacted>"
     )
+    assert exc_info.value.status_code == 401
     assert exc_info.value.error == "Invalid API key."
+    assert exc_info.value.response is response
+    assert exc_info.value.request is response.request
+    assert_api_key_hidden(exc_info.value)
+
+
+def test_custom_http_error_is_translated_once(monkeypatch):
+    class AdapterError(requests.HTTPError):
+        def __init__(self, *, response):
+            super().__init__(f"Unavailable: {response.url}", response=response)
+
+    response = requests.Response()
+    response.status_code = 503
+    response.url = "https://serpapi.com/search?api_key=test-key"
+    response._content = b'{"error": "Unavailable"}'
+    cause = AdapterError(response=response)
+    monkeypatch.setattr(response, "raise_for_status", Mock(side_effect=cause))
+    client = serpapi.Client(api_key="test-key")
+    monkeypatch.setattr(client.session, "request", Mock(return_value=response))
+
+    with pytest.raises(serpapi.HTTPError) as exc_info:
+        client.search(q="coffee")
+
+    assert exc_info.value.__context__ is cause
+    assert exc_info.value.status_code == 503
+    assert str(exc_info.value) == "Unavailable: https://serpapi.com/search?api_key=<redacted>"
     assert_api_key_hidden(exc_info.value)
 
 
@@ -83,6 +114,44 @@ def test_connection_errors_do_not_include_the_api_key(monkeypatch, reason):
         client.search(engine="google", q="coffee")
 
     assert "/search?engine=google&q=coffee&api_key=<redacted> (Caused by" in str(exc_info.value)
+    assert_api_key_hidden(exc_info.value)
+
+
+def test_custom_connection_error_is_not_reconstructed(monkeypatch):
+    class AdapterError(requests.ConnectionError):
+        def __init__(self, *, request, attempt):
+            super().__init__(f"Attempt {attempt}: {request.url}", request=request)
+
+    request = requests.Request("GET", "https://serpapi.com/search?api_key=test-key&q=coffee").prepare()
+    cause = AdapterError(request=request, attempt=2)
+    client = serpapi.Client(api_key="test-key")
+    monkeypatch.setattr(client.session, "request", Mock(side_effect=cause))
+
+    with pytest.raises(serpapi.HTTPConnectionError) as exc_info:
+        client.search(q="coffee")
+
+    assert exc_info.value.request is request
+    assert str(exc_info.value) == "Attempt 2: https://serpapi.com/search?api_key=<redacted>&q=coffee"
+    assert_api_key_hidden(exc_info.value)
+
+
+def test_connection_error_preserves_only_unaffected_arguments(monkeypatch):
+    class Detail(Exception):
+        def __str__(self):
+            return "Connection failed"
+
+    retry = MaxRetryError(HTTPConnectionPool("example.test"), "/search")
+    detail = Detail("/search?api_key=test-key")
+    cause = requests.ConnectionError(retry, detail)
+    client = serpapi.Client()
+    monkeypatch.setattr(client.session, "request", Mock(side_effect=cause))
+
+    with pytest.raises(serpapi.HTTPConnectionError) as exc_info:
+        client.search(q="coffee")
+
+    assert exc_info.value.args[0] is retry
+    assert exc_info.value.args[1] == "Connection failed"
+    assert cause.args[1] is detail
     assert_api_key_hidden(exc_info.value)
 
 

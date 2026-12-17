@@ -1,6 +1,20 @@
+import re
+
 import requests
 
 from .utils import _response_json
+
+
+_API_KEY_VALUE = re.compile(r"(?<=[?&]api_key=)[^&#\s]+", re.IGNORECASE)
+
+
+def _redact_arg(arg):
+    """Keep structured arguments unless their message or repr contains an API key."""
+    message, count = _API_KEY_VALUE.subn("<redacted>", str(arg))
+    # Logging the args tuple uses repr(arg), which may include more than str(arg).
+    if count or _API_KEY_VALUE.search(repr(arg)):
+        return message
+    return arg
 
 
 class SerpApiError(Exception):
@@ -37,9 +51,12 @@ class HTTPError(requests.exceptions.HTTPError, SerpApiError):
         else:
             self.status_code = -1
             self.error = None
-                
-        super().__init__(*original_exception.args, response=getattr(original_exception, 'response', None), request=getattr(original_exception, 'request', None))
 
+        super().__init__(
+            *(_redact_arg(arg) for arg in original_exception.args),
+            response=getattr(original_exception, "response", None),
+            request=getattr(original_exception, "request", None),
+        )
 
 
 class HTTPConnectionError(HTTPError, requests.exceptions.ConnectionError, SerpApiError):

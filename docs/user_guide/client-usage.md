@@ -150,10 +150,12 @@ For one additional page, call `next_page()`:
 next_results = results.next_page()
 ```
 
-Use `yield_pages()` in a loop to read the current page and fetch more pages. This example reads up to ten pages and stops if a page contains an `error` message:
+Use `yield_pages()` in a loop to read the current page and fetch more pages. This example reads up to ten pages and stops if a page is raw text or contains an `error` message:
 
 ```python
 for page_number, page in enumerate(results.yield_pages(max_pages=10), start=1):
+    if isinstance(page, str):
+        break
     if "error" in page:
         print(page["error"])
         break

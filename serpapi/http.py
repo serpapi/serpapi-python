@@ -2,14 +2,15 @@ import asyncio
 import logging
 import os
 import ssl
-from collections.abc import Mapping
 from contextlib import contextmanager
+from types import TracebackType
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple, Type, TypeVar, Union
 from urllib.parse import unquote_plus, urlencode, urlsplit
-from weakref import ref
+from weakref import ReferenceType, ref
 
 import requests
 from urllib3.exceptions import LocationValueError
-from urllib3.util import parse_url
+from urllib3.util import Timeout, parse_url
 
 from .exceptions import (
     HTTPError,
@@ -18,6 +19,25 @@ from .exceptions import (
 )
 from .__version__ import __version__
 
+if TYPE_CHECKING:
+    import httpx2
+
+    _AsyncTransport = httpx2.AsyncBaseTransport
+    _AsyncResponse = httpx2.Response
+    _HttpxTimeout = httpx2.Timeout
+else:
+    # Keep annotations introspectable without loading the optional async extra.
+    _AsyncTransport = object
+    _AsyncResponse = Any
+    _HttpxTimeout = Any
+
+_Timeout = Union[float, Tuple[Optional[float], Optional[float]]]
+_SyncTimeout = Optional[Union[_Timeout, Timeout]]
+_AsyncTimeout = Optional[Union[_Timeout, _HttpxTimeout]]
+_AsyncClient = TypeVar("_AsyncClient", bound="AsyncHTTPClient")
+# Mapping keys are invariant: the mixed-key type alone rejects str-only and bytes-only inputs.
+_AsyncParams = Union[Mapping[str, Any], Mapping[bytes, Any], Mapping[Union[str, bytes], Any]]
+
 
 class HTTPClient:
     """This class handles outgoing HTTP requests to SerpApi.com."""
@@ -25,14 +45,17 @@ class HTTPClient:
     BASE_DOMAIN = "https://serpapi.com"
     USER_AGENT = f"serpapi-python, v{__version__}"
 
-    def __init__(self, *, api_key=None, timeout=None):
+    def __init__(self, *, api_key: Optional[str] = None, timeout: _SyncTimeout = None) -> None:
         # Used to authenticate requests.
         # TODO: do we want to support the environment variable? Seems like a security risk.
         self.api_key = api_key
         self.timeout = timeout
-        self.session = requests.Session()
+        self.session: requests.Session = requests.Session()
 
-    def request(self, method, path, params, *, assert_200=True, **kwargs):
+    def request(
+        self, method: str, path: str, params: Dict[str, Any], *,
+        assert_200: bool = True, **kwargs: Any
+    ) -> requests.Response:
         # Inject the API Key into the params.
         request_data = kwargs.get("data")
         api_key_in_data = isinstance(request_data, dict) and "api_key" in request_data
@@ -72,7 +95,7 @@ class HTTPClient:
         return r
 
 
-def raise_for_status(r):
+def raise_for_status(r: requests.Response) -> None:
     """Raise an exception if the status code is not 200."""
     # TODO: put custom behavior in here for various status codes.
 
@@ -100,7 +123,9 @@ class _ApiKeyLogFilter(logging.Filter):
         from contextvars import ContextVar
 
         super().__init__()
-        self.active_request = ContextVar("serpapi_log_request", default=None)
+        self.active_request: ContextVar[Optional[ReferenceType["httpx2.Request"]]] = (
+            ContextVar("serpapi_log_request", default=None)
+        )
 
     @contextmanager
     def for_request(self, request):
@@ -150,7 +175,7 @@ def _asyncio_loop():
         raise RuntimeError("serpapi.AsyncClient requires asyncio with a running event loop.") from None
 
 
-class _RoutingTransport:
+class _RoutingTransport(_AsyncTransport):
     """Dispatch SDK sends after native request hooks; raw session sends use the default pool."""
 
     def __init__(self, default):
@@ -195,18 +220,18 @@ class AsyncHTTPClient:
     _MAX_OPTION_POOLS = 16
     _MAX_SSL_CONTEXTS = 16
 
-    def __init__(self, *, api_key=None, timeout=None):
+    def __init__(self, *, api_key: Optional[str] = None, timeout: _AsyncTimeout = None) -> None:
         self._httpx2 = _import_httpx2()
         self._log_filter = _protect_httpx2_logs()
         self.api_key = api_key
         self.timeout = timeout
         self._closed = False
-        self._close_task = None
-        self._option_pools = {}
-        self._ssl_contexts = {}
+        self._close_task: Optional[asyncio.Task] = None
+        self._option_pools: Dict[tuple, "httpx2.AsyncHTTPTransport"] = {}
+        self._ssl_contexts: Dict[tuple, ssl.SSLContext] = {}
         self._default_ssl_context = _ssl_context(self._httpx2, True, None)
         self._router = _RoutingTransport(self._create_pool(verify=True))
-        self.session = self._httpx2.AsyncClient(
+        self.session: "httpx2.AsyncClient" = self._httpx2.AsyncClient(
             transport=self._router, trust_env=False, timeout=None, follow_redirects=True
         )
 
@@ -215,14 +240,17 @@ class AsyncHTTPClient:
         if self._closed:
             raise RuntimeError("Cannot send a request, as the client has been closed.")
 
-    async def request(self, method, path, params, *, assert_200=True, **kwargs):
+    async def request(
+        self, method: str, path: str, params: _AsyncParams, *,
+        assert_200: bool = True, **kwargs: Any
+    ) -> _AsyncResponse:
         httpx2 = self._httpx2
         self._check_can_request()
 
         # Inject the API Key into the params.
         api_key_in_data = _form_has_api_key(kwargs.get("data"))
         if self.api_key is not None and not api_key_in_data and not _has_api_key(params):
-            params = {**params, "api_key": self.api_key}
+            params = _merge_params(params, {"api_key": self.api_key})
 
         # Build the URL, as needed.
         if not path.startswith("http"):
@@ -254,6 +282,7 @@ class AsyncHTTPClient:
         prepared = requests.PreparedRequest()
         prepared.prepare_method(method)
         prepared.prepare_url(url, params)
+        assert prepared.url is not None
         prepared.prepare_headers(None)
         prepared.prepare_body(
             kwargs.pop("data", None) or {},
@@ -307,8 +336,8 @@ class AsyncHTTPClient:
         # Match httpx2's ordering: select auth once (including session defaults and
         # URL credentials), then give it the response *after* following redirects.
         auth = _request_auth(self._httpx2, self.session, request, auth)
-        auth_history = []
-        redirects = []
+        auth_history: List["httpx2.Response"] = []
+        redirects: List["httpx2.Response"] = []
         async with aclosing(auth.async_auth_flow(request)) as flow:
             request = await flow.__anext__()
             while True:
@@ -322,7 +351,8 @@ class AsyncHTTPClient:
                         if len(redirects) >= requests.models.DEFAULT_REDIRECT_LIMIT:
                             raise requests.exceptions.TooManyRedirects(
                                 f"Exceeded {len(redirects)} redirects.",
-                                response=response, request=request,
+                                # Keep the native async objects on the requests exception.
+                                response=response, request=request,  # pyright: ignore[reportArgumentType]
                             )
                         next_request = _redirect_request(request, response)
                         # httpx2 only keeps next_request on redirects that it does not follow.
@@ -360,7 +390,7 @@ class AsyncHTTPClient:
         cleanup.push_async_callback(response.aclose)
         return response
 
-    async def aclose(self):
+    async def aclose(self) -> None:
         """Close the client's HTTP connections. The client cannot send requests afterwards."""
 
         loop = _asyncio_loop()
@@ -379,7 +409,9 @@ class AsyncHTTPClient:
             self._option_pools.clear()
 
     async def _close_pools(self):
-        resources = [self.session, *self._option_pools.values()]
+        resources: List[Union["httpx2.AsyncClient", "httpx2.AsyncHTTPTransport"]] = [
+            self.session, *self._option_pools.values()
+        ]
         results = await asyncio.gather(
             *(resource.aclose() for resource in resources), return_exceptions=True
         )
@@ -389,14 +421,19 @@ class AsyncHTTPClient:
             if isinstance(result, Exception):
                 raise result
 
-    async def __aenter__(self):
+    async def __aenter__(self: _AsyncClient) -> _AsyncClient:
         _asyncio_loop()
         if self._closed:
             raise RuntimeError("Cannot reopen a client instance, once it has been closed.")
 
         return self
 
-    async def __aexit__(self, exc_type=None, exc_value=None, traceback=None):
+    async def __aexit__(
+        self,
+        exc_type: Optional[Type[BaseException]] = None,
+        exc_value: Optional[BaseException] = None,
+        traceback: Optional[TracebackType] = None,
+    ) -> None:
         await self.aclose()
 
     def _pool_for(self, url, proxies, verify, cert):
@@ -463,6 +500,12 @@ class AsyncHTTPClient:
             trust_env=False,
             verify=context,
         )
+
+
+def _merge_params(params: _AsyncParams, overrides: Dict[str, Any]) -> Dict[Union[str, bytes], Any]:
+    merged: Dict[Any, Any] = dict(params)
+    merged.update(overrides)
+    return merged
 
 
 def _has_api_key(names):
@@ -537,7 +580,7 @@ def _httpx2_timeout(httpx2, timeout):
         connect = read = timeout
 
     # Use requests' validation as httpx2 accepts zero, negative and boolean timeouts.
-    requests.adapters.TimeoutSauce(connect=connect, read=read)
+    Timeout(connect=connect, read=read)
     return httpx2.Timeout(connect=connect, read=read, write=connect, pool=None)
 
 
@@ -546,8 +589,8 @@ def _select_proxy(url, proxies):
 
     proxies = dict(proxies)
     no_proxy = proxies.get("no_proxy")
-    for scheme, proxy in requests.utils.get_environ_proxies(url, no_proxy=no_proxy).items():
-        proxies.setdefault(scheme, proxy)
+    for scheme, default in requests.utils.get_environ_proxies(url, no_proxy=no_proxy).items():
+        proxies.setdefault(scheme, default)
 
     # A proxy set to None disables the proxy from the environment for that scheme.
     proxies = {key: proxy for key, proxy in proxies.items() if proxy is not None}
@@ -582,7 +625,7 @@ def _ssl_context(httpx2, verify, cert):
         )
 
     if verify is True:
-        context = ssl.create_default_context(cafile=requests.certs.where())
+        context = ssl.create_default_context(cafile=requests.utils.DEFAULT_CA_BUNDLE_PATH)
     elif not verify:
         context = httpx2.create_ssl_context(verify=False, trust_env=False)
     elif not os.path.exists(verify):

@@ -41,6 +41,17 @@ The file list limits this command to tests that make no external requests. Apply
 
 The async client tests need Python 3.11 or newer, where the `test` extra installs httpx2. On older versions, pytest skips them.
 
+### Checking type hints
+
+With the `test` extra installed on Python 3.13, run the same static checks as CI:
+
+```sh
+uv pip install mypy types-requests types-Pygments
+mypy --check-untyped-defs --no-implicit-reexport serpapi tests/typing_api.py
+```
+
+`tests/typing_api.py` checks how callers see the public API. Its examples are type-checked, not executed. Keep newer typing features out of runtime imports and class bases on Python 3.6.
+
 ### SDK integration tests
 
 Set `API_KEY` in your shell or editor's run configuration before running integration tests. Documentation examples also accept `SERPAPI_KEY`, but the shared SDK fixtures require `API_KEY`. If you already have `SERPAPI_KEY` set, copy it to `API_KEY` in the same shell:

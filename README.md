@@ -37,10 +37,7 @@ import os
 import serpapi
 
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"])
-results = client.search({
-    "engine": "google",
-    "q": "coffee"
-})
+results = client.search(engine="google", q="coffee")
 
 print(results)
 ```
@@ -64,10 +61,7 @@ import serpapi
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"], timeout=10)
 
 try:
-    results = client.search({
-        "engine": "google",
-        "q": "coffee",
-    })
+    results = client.search(engine="google", q="coffee")
 except serpapi.TimeoutError:
     raise RuntimeError("The request timed out.") from None
 except serpapi.HTTPConnectionError:
@@ -103,13 +97,12 @@ If you use the legacy `google-search-results` package, follow the [migration gui
 | `md` | Passing content directly to an LLM | Markdown `str` |
 | `html` | Inspecting or processing raw HTML | HTML `str` |
 
+The SDK ships inline type hints for both clients. For `search()`, `search_archive()`, and `extract()`, type checkers infer the result from the `output` keyword. If you pass a parameter dictionary without an explicit `output` keyword, the result can be either a results object or `str`. Use `isinstance(results, str)` to distinguish them.
+
 Omit `output` or set `output="json"` for JSON:
 
 ```python
-results = client.search({
-    "engine": "google",
-    "q": "coffee"
-})
+results = client.search(engine="google", q="coffee")
 ```
 
 Use `results.as_dict()` when another library needs a plain `dict`, including before calling `json.dumps()`:
@@ -121,21 +114,13 @@ data = results.as_dict()
 Set `output="md"` for Markdown:
 
 ```python
-markdown = client.search({
-    "engine": "google",
-    "q": "coffee",
-    "output": "md"
-})
+markdown = client.search(engine="google", q="coffee", output="md")
 ```
 
 Set `output="html"` for HTML:
 
 ```python
-raw_html = client.search({
-    "engine": "google",
-    "q": "coffee",
-    "output": "html"
-})
+raw_html = client.search(engine="google", q="coffee", output="html")
 ```
 
 Archived results are also available as Markdown with
@@ -161,11 +146,8 @@ SerpApi's `async` parameter is separate from Python `asyncio`. `serpapi.Client` 
 Submit a search and check its status later:
 
 ```python
-submitted = client.search({
-    "engine": "google",
-    "q": "coffee",
-    "async": True,
-})
+params = {"engine": "google", "q": "coffee", "async": True}
+submitted = client.search(params, output="json")
 search_id = submitted["search_metadata"]["id"]
 
 # Retrieve later; the search may still be processing.
@@ -197,8 +179,8 @@ import serpapi
 async def main():
     async with serpapi.AsyncClient(api_key=os.environ["SERPAPI_KEY"], timeout=20) as client:
         google, bing = await asyncio.gather(
-            client.search({"engine": "google", "q": "coffee"}),
-            client.search({"engine": "bing", "q": "coffee"}),
+            client.search(engine="google", q="coffee"),
+            client.search(engine="bing", q="coffee"),
         )
 
     print("Google:", len(google.get("organic_results", [])), "results")
@@ -224,10 +206,7 @@ import os
 import serpapi
 
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"])
-results = client.search({
-    "engine": "google_shopping",
-    "q": "Macbook M4"
-})
+results = client.search(engine="google_shopping", q="Macbook M4")
 shopping_results = results["shopping_results"]
 print(shopping_results)
 ```
@@ -324,11 +303,7 @@ import os
 import serpapi
 
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"])
-results = client.search({
-    "engine": "google_trends",
-    "q": "coffee",
-    "data_type": "TIMESERIES"
-})
+results = client.search(engine="google_trends", q="coffee", data_type="TIMESERIES")
 interest_over_time = results["interest_over_time"]
 print(interest_over_time)
 ```
@@ -352,13 +327,13 @@ client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"])
 outbounding = date.today() + timedelta(days=30)
 returning = outbounding + timedelta(weeks=2)
 
-results = client.search({
-    "engine": "google_flights",
-    "departure_id": "LAX",
-    "arrival_id": "AUS",
-    "outbound_date": outbounding.isoformat(),
-    "return_date": returning.isoformat()
-})
+results = client.search(
+    engine="google_flights",
+    departure_id="LAX",
+    arrival_id="AUS",
+    outbound_date=outbounding.isoformat(),
+    return_date=returning.isoformat(),
+)
 flights = results.get("best_flights") or results.get("other_flights", [])
 print(flights)
 ```
@@ -375,10 +350,7 @@ import os
 import serpapi
 
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"])
-results = client.search({
-    "engine": "google_ai_mode",
-    "q": "best coffee maker"
-})
+results = client.search(engine="google_ai_mode", q="best coffee maker")
 text_blocks = results["text_blocks"]
 print(text_blocks)
 ```
@@ -454,11 +426,7 @@ import os
 import serpapi
 
 client = serpapi.Client(api_key=os.environ["SERPAPI_KEY"])
-results = client.search({
-    "engine": "amazon",
-    "k": "Coffee",
-    "amazon_domain": "amazon.com"
-})
+results = client.search(engine="amazon", k="Coffee", amazon_domain="amazon.com")
 organic_results = results["organic_results"]
 print(organic_results)
 ```

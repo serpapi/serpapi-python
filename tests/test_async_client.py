@@ -199,6 +199,26 @@ async def test_async_results_are_not_sync_paginators(async_client, server):
     assert restored.as_dict() == {"page": 1}
 
 
+async def test_yield_pages_stops_after_text_page(async_client, server):
+    server.handler = lambda request: httpx2.Response(
+        200, text="# Final page", headers={"Content-Type": "text/markdown"}
+    )
+    first = serpapi.AsyncSerpResults(
+        {"serpapi_pagination": {"next": "/search"}}, client=async_client
+    )
+
+    assert [page async for page in first.yield_pages()] == [first, "# Final page"]
+    assert len(server.requests) == 1
+
+
+async def test_detached_results_have_no_next_page():
+    first = serpapi.AsyncSerpResults({"serpapi_pagination": {"next": "/search"}}, client=None)
+
+    assert await first.next_page() is None
+    restored = pickle.loads(pickle.dumps(first))
+    assert [page async for page in restored.yield_pages()] == [first]
+
+
 @pytest.mark.parametrize(
     ("output", "content_type"), [("html", "text/html"), ("md", "text/markdown")]
 )

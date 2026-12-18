@@ -66,6 +66,12 @@ async def check_async_client(output: str, params: Dict[str, Any]) -> None:
             assert_type(page, AsyncSerpResults | str)
 
         assert_type(await client.search(params), AsyncSerpResults | str)
+        byte_params: dict[bytes, str | None] = {b"api_key": "per-call", b"hl": None}
+        assert_type(await client.search(byte_params), AsyncSerpResults | str)
+        await client.request("GET", "/search", byte_params)
+        mixed_params: dict[str | bytes, str] = {"q": "coffee", b"hl": "en"}
+        assert_type(await client.search(mixed_params, output="json"), AsyncSerpResults)
+        await client.request("GET", "/search", mixed_params)
         keywords = {"engine": "google", "q": "coffee"}
         assert_type(await client.search(**keywords), AsyncSerpResults | str)
         assert_type(await client.search(**keywords, output="html"), str)

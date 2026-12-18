@@ -2,10 +2,9 @@ import asyncio
 import logging
 import os
 import ssl
-from collections.abc import Mapping
 from contextlib import contextmanager
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Type, TypeVar, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple, Type, TypeVar, Union
 from urllib.parse import unquote_plus, urlencode, urlsplit
 from weakref import ReferenceType, ref
 
@@ -36,6 +35,8 @@ _Timeout = Union[float, Tuple[Optional[float], Optional[float]]]
 _SyncTimeout = Optional[Union[_Timeout, Timeout]]
 _AsyncTimeout = Optional[Union[_Timeout, _HttpxTimeout]]
 _AsyncClient = TypeVar("_AsyncClient", bound="AsyncHTTPClient")
+# Mapping keys are invariant: the mixed-key type alone rejects str-only and bytes-only inputs.
+_AsyncParams = Union[Mapping[str, Any], Mapping[bytes, Any], Mapping[Union[str, bytes], Any]]
 
 
 class HTTPClient:
@@ -240,7 +241,7 @@ class AsyncHTTPClient:
             raise RuntimeError("Cannot send a request, as the client has been closed.")
 
     async def request(
-        self, method: str, path: str, params: Dict[str, Any], *,
+        self, method: str, path: str, params: _AsyncParams, *,
         assert_200: bool = True, **kwargs: Any
     ) -> _AsyncResponse:
         httpx2 = self._httpx2
@@ -249,7 +250,7 @@ class AsyncHTTPClient:
         # Inject the API Key into the params.
         api_key_in_data = _form_has_api_key(kwargs.get("data"))
         if self.api_key is not None and not api_key_in_data and not _has_api_key(params):
-            params = {**params, "api_key": self.api_key}
+            params = _merge_params(params, {"api_key": self.api_key})
 
         # Build the URL, as needed.
         if not path.startswith("http"):
@@ -499,6 +500,12 @@ class AsyncHTTPClient:
             trust_env=False,
             verify=context,
         )
+
+
+def _merge_params(params: _AsyncParams, overrides: Dict[str, Any]) -> Dict[Union[str, bytes], Any]:
+    merged: Dict[Any, Any] = dict(params)
+    merged.update(overrides)
+    return merged
 
 
 def _has_api_key(names):

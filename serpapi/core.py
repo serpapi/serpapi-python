@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Dict, List, Mapping, Optional, 
 
 import requests
 
-from .http import AsyncHTTPClient, HTTPClient
+from .http import AsyncHTTPClient, HTTPClient, _AsyncParams, _merge_params
 from .exceptions import SearchIDNotProvided
 from .models import AsyncSerpResults, SerpResults
 from .utils import _response_json
@@ -32,7 +32,8 @@ else:
     _Image = Union[str, os.PathLike, BinaryIO]
 
 _Params = Optional[Dict[str, Any]]
-_Input = Optional[Mapping[str, Any]]
+_ExtractInput = Optional[Mapping[str, Any]]
+_Input = Optional[_AsyncParams]
 
 
 class Client(HTTPClient):
@@ -96,18 +97,18 @@ class Client(HTTPClient):
         return SerpResults.from_http_response(r, client=self)
 
     @overload
-    def extract(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+    def extract(self, __params: _ExtractInput = None, *, output: "_Text", **kwargs: Any) -> str: ...
 
     @overload
     def extract(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
 
     @overload
-    def extract(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+    def extract(self, __params: _ExtractInput = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
 
     @overload
-    def extract(self, __params: _Input = None, **kwargs: Any) -> Union[SerpResults, str]: ...
+    def extract(self, __params: _ExtractInput = None, **kwargs: Any) -> Union[SerpResults, str]: ...
 
-    def extract(self, params: _Input = None, **kwargs: Any) -> Union[SerpResults, str]:
+    def extract(self, params: _ExtractInput = None, **kwargs: Any) -> Union[SerpResults, str]:
         """Extract content from a public URL using the Extract API.
 
         Accepts a parameter dictionary or keyword arguments, like :meth:`search`.
@@ -391,7 +392,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/search-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         r = await self.request("GET", "/search", params=params, **request_kwargs)
 
@@ -442,7 +443,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/search-archive-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         try:
             search_id = params["search_id"]
@@ -499,7 +500,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/locations-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         r = await self.request(
             "GET",
@@ -525,7 +526,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/account-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         r = await self.request(
             "GET", "/account.json", params=params, assert_200=True, **request_kwargs

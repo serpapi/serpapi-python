@@ -58,6 +58,18 @@ class HTTPError(requests.exceptions.HTTPError, SerpApiError):
             request=getattr(original_exception, "request", None),
         )
 
+    def __reduce__(self):
+        # Pickle normally calls type(self)(*self.args), but our constructor expects
+        # a Requests exception, not its already-redacted arguments.
+        cls, args, *state = super().__reduce__()
+        return (_restore_http_error, (cls, args), *state)
+
+
+def _restore_http_error(cls, args):
+    error = cls.__new__(cls)
+    requests.exceptions.HTTPError.__init__(error, *args)
+    return error
+
 
 class HTTPConnectionError(HTTPError, requests.exceptions.ConnectionError, SerpApiError):
     """Connection Error."""

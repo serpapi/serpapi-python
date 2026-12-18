@@ -1,7 +1,9 @@
+import pickle
 import subprocess
 import sys
 import traceback
-from unittest.mock import Mock
+from concurrent.futures import ProcessPoolExecutor
+from unittest.mock import Mock, patch
 import pytest
 import requests
 from urllib3.connectionpool import HTTPConnectionPool
@@ -95,23 +97,24 @@ def test_custom_http_error_is_translated_once(monkeypatch):
     assert_api_key_hidden(exc_info.value)
 
 
-@pytest.mark.parametrize(
-    "reason",
-    [
-        NewConnectionError(None, "Failed to establish a new connection"),
-        ConnectTimeoutError("timed out"),
-    ],
-)
-def test_connection_errors_do_not_include_the_api_key(monkeypatch, reason):
+def _search_with_failed_connection(*, connect_timeout=False):
     # requests wraps urllib3's MaxRetryError, whose message has the request URL.
     def urlopen(pool, method, url, **kwargs):
+        if connect_timeout:
+            reason = ConnectTimeoutError("timed out")
+        else:
+            reason = NewConnectionError(None, "Failed to establish a new connection")
         raise MaxRetryError(pool, url, reason)
 
-    monkeypatch.setattr(HTTPConnectionPool, "urlopen", urlopen)
     client = serpapi.Client(api_key="test-key")
-
-    with pytest.raises(serpapi.HTTPConnectionError) as exc_info:
+    with patch.object(HTTPConnectionPool, "urlopen", urlopen):
         client.search(engine="google", q="coffee")
+
+
+@pytest.mark.parametrize("connect_timeout", [False, True])
+def test_connection_errors_do_not_include_the_api_key(connect_timeout):
+    with pytest.raises(serpapi.HTTPConnectionError) as exc_info:
+        _search_with_failed_connection(connect_timeout=connect_timeout)
 
     assert "/search?engine=google&q=coffee&api_key=<redacted> (Caused by" in str(exc_info.value)
     assert_api_key_hidden(exc_info.value)
@@ -153,6 +156,42 @@ def test_connection_error_preserves_only_unaffected_arguments(monkeypatch):
     assert exc_info.value.args[1] == "Connection failed"
     assert cause.args[1] is detail
     assert_api_key_hidden(exc_info.value)
+
+
+def test_redacted_connection_error_does_not_break_process_pool():
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        with pytest.raises(serpapi.HTTPConnectionError) as caught:
+            pool.submit(_search_with_failed_connection).result(timeout=30)
+
+        error = caught.value
+        printed = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+        assert "api_key=<redacted>" in str(error)
+        assert "test-key" not in repr(error.args)
+        assert "test-key" not in printed
+        assert error.request.method == "GET"
+        assert pool.submit(abs, -1).result(timeout=30) == 1
+
+
+def test_http_error_pickle_preserves_redacted_message_and_metadata():
+    response = requests.Response()
+    response.status_code = 401
+    response.url = "https://serpapi.com/search?api_key=test-key"
+    response.request = requests.Request("GET", response.url).prepare()
+    response._content = b'{"error": "Invalid API key."}'
+    with pytest.raises(requests.HTTPError) as caught:
+        response.raise_for_status()
+    error = serpapi.HTTPError(caught.value)
+
+    restored = pickle.loads(pickle.dumps(error))
+
+    assert type(restored) is serpapi.HTTPError
+    assert restored.args == error.args
+    assert "api_key=<redacted>" in str(restored)
+    assert restored.status_code == 401
+    assert restored.error == "Invalid API key."
+    assert restored.response.status_code == 401
+    assert restored.request is restored.response.request
+    assert restored.request.url == response.request.url
 
 
 def test_async_client_explains_how_to_install_the_extra(monkeypatch):

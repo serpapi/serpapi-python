@@ -19,10 +19,13 @@ from .exceptions import (
 from .__version__ import __version__
 
 
+_DEFAULT_BASE_DOMAIN = "https://serpapi.com"
+
+
 class HTTPClient:
     """This class handles outgoing HTTP requests to SerpApi.com."""
 
-    BASE_DOMAIN = "https://serpapi.com"
+    BASE_DOMAIN = _DEFAULT_BASE_DOMAIN
     USER_AGENT = f"serpapi-python, v{__version__}"
 
     def __init__(self, *, api_key=None, timeout=None):

@@ -184,6 +184,38 @@ def test_pagination_key_is_scoped_to_api_origin(monkeypatch, origin, forward, so
     assert ("api_key" in parse_qs(urlsplit(send.call_args[0][0].url).query)) == forward
 
 
+@pytest.mark.parametrize("base,link,expected_path,expected_key", [
+    ("https://gateway.example.test:8443/serpapi", "https://serpapi.com:443/search.json", "/serpapi/search.json", ["fixture"]),
+    ("https://gateway.example.test/serpapi", "https://serpapi.com/../search.json", "/serpapi/search.json", ["fixture"]),
+    ("https://gateway.example.test/serpapi", "https://serpapi.com/%2e%2e/search.json", "/serpapi/search.json", ["fixture"]),
+    ("https://serpapi.com/proxy", "https://serpapi.com/search.json", "/proxy/search.json", ["fixture"]),
+    ("https://serpapi.com:443/proxy", "https://serpapi.com/proxy/search.json", "/proxy/search.json", ["fixture"]),
+    ("https://gateway.example.test", "http://serpapi.com/search.json", "/search.json", []),
+    ("https://gateway.example.test", "https://serpapi.com:8443/search.json", "/search.json", []),
+    ("https://gateway.example.test", "https://serpapi.com.example.test/search.json", "/search.json", []),
+])
+def test_gateway_pagination_routes_only_canonical_links(monkeypatch, base, link, expected_path, expected_key):
+    client = serpapi.Client(api_key="fixture")
+    client.BASE_DOMAIN = base
+    raw_query = "q=iced%20tea&start=10&filter=a&filter=b"
+    next_link = link + "?" + raw_query
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps({"serpapi_pagination": {"next": next_link}}).encode()
+    send = Mock(return_value=response)
+    monkeypatch.setattr(client.session, "send", send)
+
+    results = client.search(q="iced tea")
+    assert results.next_page_url == next_link
+    results.next_page()
+
+    second = urlsplit(send.call_args[0][0].url)
+    target = urlsplit(base if expected_key else link)
+    assert (second.scheme, second.netloc, second.path) == (target.scheme, target.netloc, expected_path)
+    assert second.query.startswith(raw_query)
+    assert parse_qs(second.query).get("api_key", []) == expected_key
+
+
 def test_module_search_keeps_key_with_mock_response(monkeypatch):
     response = Mock(headers={})
     response.json.return_value = {

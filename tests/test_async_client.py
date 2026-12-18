@@ -214,6 +214,30 @@ async def test_other_origin_does_not_inherit_the_search_key(server, client_key, 
     assert "api_key" not in server.last_request.url.params
 
 
+@pytest.mark.parametrize("overrides,keyed,keyless", [
+    ({}, ["link"], ["session"]),
+    ({"api_key": "caller"}, ["link"], ["caller"]),
+    ({"api_key": None}, [], []),
+])
+async def test_gateway_pagination_preserves_key_precedence(server, overrides, keyed, keyless):
+    links = iter([
+        "https://serpapi.com/search.json?q=iced%20tea&api_key=link&start=10",
+        "https://serpapi.com/search.json?q=iced%20tea&start=20",
+        None,
+    ])
+    server.handler = lambda request: httpx2.Response(200, json={"serpapi_pagination": {"next": next(links)}})
+    async with serpapi.AsyncClient() as client:
+        client.BASE_DOMAIN = "https://gateway.example.test/api"
+        client.session.params = {"api_key": "session"}
+        first = await client.search_archive(search_id="archive", **overrides)
+        assert len([page async for page in first.yield_pages(max_pages=3)]) == 3
+
+    for request in server.requests[1:]:
+        assert (request.url.host, request.url.path) == ("gateway.example.test", "/api/search.json")
+        assert request.url.query.startswith(b"q=iced%20tea&")
+    assert [r.url.params.get_list("api_key") for r in server.requests[1:]] == [keyed, keyless]
+
+
 async def test_session_defaults_preserve_existing_query_bytes(server):
     raw = "q=iced%20tea&flag&x=1&z=2&x=3"
     server.handler = lambda request: httpx2.Response(

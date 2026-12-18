@@ -4,10 +4,11 @@ from collections import UserDict
 from urllib.parse import unquote_plus, urlsplit
 
 from requests.exceptions import InvalidURL
+from requests.utils import requote_uri
 from urllib3.exceptions import LocationValueError
 from urllib3.util import parse_url
 
-from .http import HTTPClient
+from .http import HTTPClient, _DEFAULT_BASE_DOMAIN
 from .textui import prettify_json
 from .utils import _response_json
 
@@ -22,6 +23,19 @@ def _origin(url):
         raise InvalidURL("Invalid URL for pagination.") from None
     port = parsed.port if parsed.port is not None else {"https": 443, "http": 80}.get(parsed.scheme)
     return parsed.scheme, parsed.host, port
+
+
+_SERPAPI_ORIGIN = _origin(_DEFAULT_BASE_DOMAIN)
+
+
+def _gateway_page_url(base, url):
+    gateway = urlsplit(base)
+    prefix = gateway.path.rstrip("/")
+    # Resolve dot segments at the upstream root, not against the gateway prefix.
+    path = parse_url(_DEFAULT_BASE_DOMAIN + requote_uri(url.path)).path or "/"
+    if _origin(base) != _SERPAPI_ORIGIN or not (path == prefix or path.startswith(prefix + "/")):
+        path = prefix + path
+    return gateway._replace(path=path, query=url.query, fragment=url.fragment)
 
 
 class _BaseSerpResults(UserDict):
@@ -64,8 +78,15 @@ class _BaseSerpResults(UserDict):
             return serpapi_pagination.get("next")
 
     def _next_page_request(self, link):
+        base = getattr(self.client, "BASE_DOMAIN", HTTPClient.BASE_DOMAIN)
         try:
             url = urlsplit(link)
+            if (
+                base != _DEFAULT_BASE_DOMAIN and url.scheme == "https"
+                and url.hostname == _SERPAPI_ORIGIN[1] and _origin(link) == _SERPAPI_ORIGIN
+            ):
+                url = _gateway_page_url(base, url)
+                link = url.geturl()
         except ValueError:
             raise InvalidURL("Invalid URL for pagination.") from None
         fields = url.query.split("&")
@@ -76,7 +97,6 @@ class _BaseSerpResults(UserDict):
                 link = url._replace(query="&".join(without_key)).geturl()
             return link, {"api_key": None}  # Don't append a client or session key.
         if self._pagination_key is not None:
-            base = getattr(self.client, "BASE_DOMAIN", HTTPClient.BASE_DOMAIN)
             destination = link if link.startswith("http") else base + link
             if _origin(destination) != _origin(base):
                 return link, {"api_key": None}

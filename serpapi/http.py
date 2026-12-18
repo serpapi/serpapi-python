@@ -58,16 +58,13 @@ class HTTPClient:
             )
 
         except requests.exceptions.ConnectionError as e:
-            raise HTTPConnectionError(e)
+            raise HTTPConnectionError(e) from None
         except requests.exceptions.Timeout as e:
             raise TimeoutError(e)
 
         # Raise an exception if the status code is not 200.
         if assert_200:
-            try:
-                raise_for_status(r)
-            except requests.exceptions.HTTPError as e:
-                raise HTTPError(e)
+            raise_for_status(r)
 
         return r
 
@@ -79,7 +76,7 @@ def raise_for_status(r):
     try:
         r.raise_for_status()
     except requests.exceptions.HTTPError as e:
-        raise HTTPError(e)
+        raise HTTPError(e) from None
 
 
 def _import_httpx2():

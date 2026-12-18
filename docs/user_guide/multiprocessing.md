@@ -47,6 +47,8 @@ if __name__ == "__main__":
 
 Keep `if __name__ == "__main__":` around the code that starts the pool. When a new worker imports the file, this guard prevents it from starting another pool. It is required when workers start this way, as they do by default on macOS and Windows.
 
+If a search fails, `future.result()` raises the worker's exception. You can catch `serpapi.HTTPConnectionError` or `serpapi.HTTPError` and continue using the pool. The attached request and response keep their original URLs, which can contain your API key. Avoid logging these URLs.
+
 ## Practical Guidance
 
 - Create the `serpapi.Client` inside the worker process.

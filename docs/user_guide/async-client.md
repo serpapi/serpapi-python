@@ -287,7 +287,7 @@ asyncio.run(main())
 
 Both constructors accept `api_key` and `timeout`. Pass `proxies`, `verify`, `stream`, and `cert` to individual method calls, not to the constructor.
 
-On `AsyncClient`, `client.session.params` supplies query defaults without replacing the search or an existing URL query. A per-call `api_key` takes precedence over the constructor key, then the session key; passing `api_key=None` to `search()` omits the key for that call. An `api_key` supplied as a form field also prevents a default key from being added to the query.
+On `AsyncClient`, `client.session.params` supplies query defaults without replacing the search or an existing URL query. A per-call `api_key` takes precedence over the constructor key, then the session key; passing `api_key=None` to `search()` omits the key for that search and its [later pages](pagination.md). An `api_key` supplied as a form field also prevents a default key from being added to the query.
 
 As with `Client`, a timeout in seconds applies to connecting and to each wait for data, and a `(connect, read)` tuple sets them separately. A per-request `timeout=None` disables the timeout, including a client default. Per-request zero, negative, and boolean timeout values are rejected.
 

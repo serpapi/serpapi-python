@@ -53,7 +53,7 @@ For Windows setup and instructions to save and run the example, see the [getting
 
 ### Error handling
 
-Catch a specific exception before `serpapi.HTTPError` to handle a particular [HTTP status](https://serpapi.com/api-status-and-error-codes). Existing `except serpapi.HTTPError` handlers still catch all HTTP failures. Both `Client` and `AsyncClient` raise the same exceptions.
+Catch a specific exception before `serpapi.HTTPError` to handle a particular [HTTP status](https://serpapi.com/api-status-and-error-codes). `except serpapi.HTTPError` catches every HTTP failure, so keep it last as the fallback. Both `Client` and `AsyncClient` raise the same exceptions.
 
 ```python
 import os

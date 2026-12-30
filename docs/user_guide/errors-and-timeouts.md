@@ -85,7 +85,7 @@ except serpapi.SearchIDNotProvided:
 
 ## API-Level Errors in JSON
 
-A successful search with no results can return HTTP 200 with `search_metadata.status` set to `Success` and an `error` message. The client returns the response without raising an exception:
+A successful search with no results can return HTTP 200 with `search_metadata.status` set to `Success` and an `error` message. The client returns the response without raising an exception, so check for `error` before reading result fields:
 
 ```python
 results = client.search(engine="google", q="coffee")

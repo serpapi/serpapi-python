@@ -85,6 +85,7 @@ def assert_success(result):
     assert result["search_metadata"]["status"] == "Success"
 
 
+@pytest.mark.live
 def test_live_extract_scrape(extract_live_client):
     result = extract_live_client.extract(
         {"url": "https://serpapi.com/", "timeout": 30000},
@@ -98,6 +99,7 @@ def test_live_extract_scrape(extract_live_client):
     assert result["markdown"].strip()
 
 
+@pytest.mark.live
 def test_live_extract_map(extract_live_client):
     result = extract_live_client.extract(
         url="https://serpapi.com/",
@@ -114,6 +116,7 @@ def test_live_extract_map(extract_live_client):
     assert all(urlparse(url).scheme in {"http", "https"} for url in urls)
 
 
+@pytest.mark.live
 def test_live_extract_crawl(extract_live_client):
     result = extract_live_client.extract(
         url="https://serpapi.com/",
@@ -134,6 +137,7 @@ def test_live_extract_crawl(extract_live_client):
         assert page["depth"] <= 1
 
 
+@pytest.mark.live
 @pytest.mark.parametrize("output", ["html", "md"])
 def test_live_extract_text(extract_live_client, output):
     result = extract_live_client.extract(url="https://serpapi.com/", output=output)
@@ -148,6 +152,7 @@ def test_live_extract_text(extract_live_client, output):
         assert "search_metadata:" not in result
 
 
+@pytest.mark.live
 def test_live_extract_without_markdown(extract_live_client):
     result = extract_live_client.extract(url="https://serpapi.com/", include_markdown=False)
     assert_success(result)

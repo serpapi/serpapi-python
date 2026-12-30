@@ -14,6 +14,7 @@ def test_documentation_python_blocks_compile(path):
         compile(block["code"], f"{path}::python-block-{number}", "exec")
 
 
+@pytest.mark.live
 @pytest.mark.parametrize("path", PAGES, ids=lambda path: path.relative_to(ROOT).as_posix())
 def test_documentation_examples_live(path, tmp_path):
     api_key = os.environ.get("SERPAPI_KEY") or os.environ.get("API_KEY")

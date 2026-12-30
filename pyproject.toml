@@ -69,3 +69,6 @@ exclude = ["tests", "tests.*"]
 testpaths = ["tests", "serpapi"]
 addopts = "--doctest-modules"
 doctest_optionflags = ["ELLIPSIS", "NORMALIZE_WHITESPACE"]
+markers = [
+  "live: makes real requests to SerpApi",
+]

@@ -3,6 +3,7 @@ import pytest
 import os
 import serpapi
 
+@pytest.mark.live
 def test_search_google_local_services(client):
 
   data = client.search({

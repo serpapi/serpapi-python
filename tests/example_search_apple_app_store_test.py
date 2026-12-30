@@ -3,6 +3,7 @@ import pytest
 import os
 import serpapi
 
+@pytest.mark.live
 def test_search_apple_app_store(client):
   data = client.search({
       'engine': 'apple_app_store',

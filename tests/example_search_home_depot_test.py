@@ -3,6 +3,7 @@ import pytest
 import os
 import serpapi
 
+@pytest.mark.live
 def test_search_home_depot(client):
 
   data = client.search({

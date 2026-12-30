@@ -31,13 +31,13 @@ The commands below use `python` from that environment.
 
 ### Checks that need no API key
 
-These tests cover response parsing, image uploads and extraction with simulated responses, timeouts, exceptions, the async client, documentation syntax, and the example runner:
+Run the offline SDK checks used on pull requests and pushes to `master`:
 
 ```sh
-python -m pytest tests/test_output_formats.py tests/test_image_upload.py tests/test_extract.py tests/test_timeout.py tests/test_exceptions.py tests/test_async_client.py tests/test_docs_examples.py tests/test_docs_example_runner.py -k 'not live' -q
+python -m pytest tests --ignore-glob='tests/test_docs_*.py' --strict-markers -m 'not live' -q
 ```
 
-The file list limits this command to tests that make no external requests. Applying `-k 'not live'` to the entire suite is not enough to run offline: some SDK integration tests do not have `live` in their names.
+To include offline documentation tests, run `python -m pytest tests -m 'not live' -q`. Use `-m` to select by marker, not `-k`, which also matches test names and parameter IDs. Mark any new test that makes real SerpApi requests with `@pytest.mark.live`, including tests that intentionally send invalid credentials.
 
 The async client tests need Python 3.11 or newer, where the `test` extra installs httpx2. On older versions, pytest skips them.
 
@@ -51,19 +51,23 @@ export API_KEY="$SERPAPI_KEY"
 
 In PowerShell, use `$env:API_KEY = $env:SERPAPI_KEY`. Keep real keys out of source files and commits.
 
-To match the test selection in the SDK CI workflow:
+To run the merge queue's live SDK tests and standalone engine examples together:
 
 ```sh
-python -m pytest tests --ignore-glob='tests/test_docs_*.py' -k 'not example' -q
+python -m pytest tests --ignore-glob='tests/test_docs_*.py' --strict-markers -m live --require-api-key -q
 ```
 
-This includes live account, location, search, and pagination checks. To run every discovered test, including the standalone engine examples and documentation examples:
+This command makes real requests and can consume quota. `--require-api-key` fails before running tests if `API_KEY` is missing or blank. To run every discovered test, including the documentation examples:
 
 ```sh
 python -m pytest -q
 ```
 
-Both commands make real SerpApi requests. The full suite can use more searches than a test run limited to the files you changed. PR CI also runs the standalone engine examples on Python 3.15. Documentation tests run in the package and documentation release workflows on release tags, and in manual documentation runs on `master`.
+### Pull requests and the merge queue
+
+The [SDK workflow](.github/workflows/ci.yml) runs offline tests on every PR, including forks. After reviewing the latest changes, a maintainer selects **Merge when ready**. GitHub tests the proposed merge with `master` on Python 3.8 through 3.15, running both offline and live SDK tests. The engine examples run once on Python 3.15. Only the live steps receive `API_KEY` in this workflow.
+
+Maintainers: once the workflow is on `master`, require the **CI** check and the merge queue in the default branch ruleset. Require review and dismiss stale approvals on new commits, since queued code runs with access to the key. A failed required check removes the PR from the queue without merging it. Fix and review the change or, for a transient service failure, queue it again.
 
 ### Testing documentation examples
 
@@ -78,7 +82,7 @@ python -m pytest tests/test_docs_examples.py --require-docs-key -q
 The `--require-docs-key` option fails if neither key is set. Without that option, local runs skip live tests when no key is available. To check syntax and the test runner without making API calls:
 
 ```sh
-python -m pytest tests/test_docs_examples.py tests/test_docs_example_runner.py -k 'not live' -q
+python -m pytest tests/test_docs_examples.py tests/test_docs_example_runner.py -m 'not live' -q
 ```
 
 Code blocks marked with `docs-test: skip` are checked for syntax but not executed. These cover the old `google-search-results` package and examples that require private proxy or certificate settings, or disable TLS verification. Each marker includes its reason.
@@ -162,7 +166,7 @@ Maintainers can configure the existing RTD project and GitHub environment with t
 
 1. In RTD **Settings**, set **Connected repository** to **No connected repository** and keep **Repository URL** set to `https://github.com/serpapi/serpapi-python.git`. Set **Default branch** to `master` and the configuration file path to `.readthedocs.yaml`. The public repository URL lets RTD clone the source without receiving GitHub push events through the GitHub App.
 2. Under RTD **Integrations**, remove incoming GitHub webhook integrations for this project. If an older RTD webhook is also listed in the GitHub repository's **Settings > Webhooks**, disable or remove that webhook. Do not remove integrations for other projects.
-3. Under RTD **Automation Rules**, remove rules that activate new versions or change the default version. The workflow handles release activation. Under **Settings > Pull request builds**, turn off **Build pull requests for this project**. GitHub Actions runs the existing SDK and engine example tests on PRs.
+3. Under RTD **Automation Rules**, remove rules that activate new versions or change the default version. The workflow handles release activation. Under **Settings > Pull request builds**, turn off **Build pull requests for this project**. GitHub Actions runs offline SDK tests on PRs and live tests in the merge queue.
 4. Under RTD **Environment Variables**, remove `API_KEY` or `SERPAPI_KEY` if you added either for docs tests. Do not add the RTD API token here. The workflow manages `DOCS_CI_REVISION` automatically.
 5. Keep `latest` active in **Versions** and use it as the default documentation version during this migration. Existing release tags contain their original docs and build configuration. After the first release containing these changes builds successfully, you can choose `stable` as the default version.
 6. Create an RTD API token in your [RTD profile settings](https://app.readthedocs.org/accounts/tokens/), using an account that maintains the `serpapi-python` project. In GitHub, open the repository's **Settings > Environments**, create an environment named `docs`, and add an environment secret named `RTD_API_TOKEN` with that value. Under **Deployment branches and tags**, select **Selected branches and tags** and add a Branch rule for `master` and a Tag rule for `v*`. Leave required reviewers and wait timers disabled if publishing should run without a manual approval.

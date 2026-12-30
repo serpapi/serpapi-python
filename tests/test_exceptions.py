@@ -21,6 +21,76 @@ def test_http_error():
 
 
 @pytest.mark.parametrize(
+    "status, expected",
+    [
+        (400, serpapi.BadRequestError),
+        (401, serpapi.AuthenticationError),
+        (403, serpapi.ForbiddenError),
+        (404, serpapi.NotFoundError),
+        (410, serpapi.GoneError),
+        (429, serpapi.RateLimitError),
+        (500, serpapi.ServerError),
+        (503, serpapi.ServerError),
+        (418, serpapi.HTTPError),
+        (502, serpapi.HTTPError),
+    ],
+)
+def test_search_http_error_by_status(monkeypatch, status, expected):
+    response = requests.Response()
+    response.status_code = status
+    response.url = "https://serpapi.com/search?q=coffee"
+    response.request = requests.Request("GET", response.url).prepare()
+    response._content = b'{"error": "Search failed"}'
+    monkeypatch.setattr(requests.Session, "send", Mock(return_value=response))
+
+    with pytest.raises(serpapi.HTTPError) as caught:
+        serpapi.search(q="coffee")
+
+    error = caught.value
+    assert type(error) is expected
+    assert isinstance(error, serpapi.SerpApiError)
+    assert isinstance(error, requests.exceptions.HTTPError)
+    assert error.status_code == status
+    assert error.error == "Search failed"
+    assert error.response is response
+    assert error.request is response.request
+    assert str(error).startswith(f"{status} ")
+
+
+@pytest.mark.parametrize("body", [b"Service unavailable", b"[]", b"null"])
+def test_http_error_without_json_object(body):
+    client = serpapi.Client()
+    response = requests.Response()
+    response.status_code = 503
+    response._content = body
+    client.session.request = Mock(return_value=response)
+
+    with pytest.raises(serpapi.ServerError) as caught:
+        client.search(q="coffee")
+
+    assert caught.value.error is None
+
+
+def test_request_can_return_an_error_response_without_raising():
+    client = serpapi.Client()
+    response = requests.Response()
+    response.status_code = 429
+    client.session.request = Mock(return_value=response)
+
+    assert client.request("GET", "/search", {}, assert_200=False) is response
+
+
+def test_successful_empty_search_is_not_an_http_error():
+    client = serpapi.Client()
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b'{"search_metadata":{"status":"Success"},"error":"No results"}'
+    client.session.request = Mock(return_value=response)
+
+    assert client.search(q="coffee")["error"] == "No results"
+
+
+@pytest.mark.parametrize(
     "cause, expected",
     [
         (requests.exceptions.Timeout, serpapi.TimeoutError),

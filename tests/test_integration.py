@@ -74,6 +74,7 @@ def test_account_with_bad_credentials(invalid_key_client):
     with pytest.raises(serpapi.HTTPError) as exc_info:
         invalid_key_client.account()
         
+    assert isinstance(exc_info.value, serpapi.AuthenticationError)
     assert exc_info.value.response.status_code == 401
 
 
@@ -89,6 +90,7 @@ def test_search_with_missing_params(client):
     with pytest.raises(serpapi.HTTPError) as exc_info:
         client.search({ "q": "" })
         
+    assert isinstance(exc_info.value, serpapi.BadRequestError)
     assert exc_info.value.status_code == 400
     assert "Missing query `q` parameter" in exc_info.value.error
 

@@ -22,7 +22,7 @@ class SearchIDNotProvided(ValueError, SerpApiError):
 
 
 class HTTPError(requests.exceptions.HTTPError, SerpApiError):
-    """HTTP Error."""
+    """Base class for HTTP errors returned by SerpApi."""
 
     def __init__(self, original_exception):
         if (isinstance(original_exception, requests.exceptions.HTTPError)):
@@ -31,15 +31,48 @@ class HTTPError(requests.exceptions.HTTPError, SerpApiError):
             self.status_code = http_error_exception.response.status_code
             # requests and httpx2 raise different JSON decoding errors; both are ValueErrors.
             try:
-                self.error = _response_json(http_error_exception.response).get("error", None)
+                body = _response_json(http_error_exception.response)
             except ValueError:
                 self.error = None
+            else:
+                self.error = body.get("error") if isinstance(body, dict) else None
         else:
             self.status_code = -1
             self.error = None
-                
-        super().__init__(*original_exception.args, response=getattr(original_exception, 'response', None), request=getattr(original_exception, 'request', None))
 
+        super().__init__(
+            *original_exception.args,
+            response=getattr(original_exception, "response", None),
+            request=getattr(original_exception, "request", None),
+        )
+
+
+class BadRequestError(HTTPError):
+    """The request is invalid or missing a required parameter (400)."""
+
+
+class AuthenticationError(HTTPError):
+    """The API key is missing or invalid (401)."""
+
+
+class ForbiddenError(HTTPError):
+    """The account cannot perform this request (403)."""
+
+
+class NotFoundError(HTTPError):
+    """The requested resource does not exist (404)."""
+
+
+class GoneError(HTTPError):
+    """The archived search has expired (410)."""
+
+
+class RateLimitError(HTTPError):
+    """The hourly throughput limit was exceeded or no searches remain (429)."""
+
+
+class ServerError(HTTPError):
+    """SerpApi encountered a server error (500 or 503)."""
 
 
 class HTTPConnectionError(HTTPError, requests.exceptions.ConnectionError, SerpApiError):

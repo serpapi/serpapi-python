@@ -357,6 +357,7 @@ async def test_error_status_raises_http_error_without_the_api_key(async_client, 
     with pytest.raises(serpapi.HTTPError) as exc_info:
         await async_client.search(q="coffee")
 
+    assert isinstance(exc_info.value, serpapi.AuthenticationError)
     assert exc_info.value.status_code == 401
     assert exc_info.value.error == "Invalid API key."
     assert isinstance(exc_info.value.response, httpx2.Response)
@@ -374,8 +375,26 @@ async def test_error_status_without_json_has_no_error_message(async_client, serv
     with pytest.raises(serpapi.HTTPError) as exc_info:
         await async_client.account()
 
+    assert isinstance(exc_info.value, serpapi.ServerError)
     assert exc_info.value.status_code == 503
     assert exc_info.value.error is None
+
+
+async def test_rate_limit_error_preserves_request_and_response(async_client, server):
+    response = httpx2.Response(429, json={"error": "Your account has run out of searches."})
+    server.handler = lambda request: response
+
+    with pytest.raises(serpapi.RateLimitError) as caught:
+        await async_client.search(q="coffee")
+
+    error = caught.value
+    assert isinstance(error, serpapi.HTTPError)
+    assert isinstance(error, requests.exceptions.HTTPError)
+    assert isinstance(error, serpapi.SerpApiError)
+    assert error.status_code == 429
+    assert error.error == "Your account has run out of searches."
+    assert error.request is server.last_request
+    assert error.response is response
 
 
 async def test_http_logs_redact_api_key_from_search_and_pagination(

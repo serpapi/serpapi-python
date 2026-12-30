@@ -188,6 +188,12 @@ async def test_direct_request_does_not_inject_key_into_input(async_client, serve
     assert server.last_request.url.params["api_key"] == "test-api-key"
 
 
+async def test_search_returns_raw_text_for_json_array(async_client, server):
+    server.handler = lambda request: httpx2.Response(200, text="[1, 2]")
+
+    assert await async_client.search(q="coffee") == "[1, 2]"
+
+
 async def test_async_results_are_not_sync_paginators(async_client, server):
     server.handler = lambda request: httpx2.Response(200, json={"page": 1})
     result = await async_client.search()

@@ -58,9 +58,12 @@ class _BaseSerpResults(UserDict):
             return r.text
 
         try:
-            return cls(_response_json(r), client=client)
+            data = _response_json(r)
         except ValueError:
             return r.text
+        if not isinstance(data, dict):
+            return r.text
+        return cls(data, client=client)
 
 
 class SerpResults(_BaseSerpResults):

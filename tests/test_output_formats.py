@@ -50,3 +50,11 @@ def test_search_text_outputs_return_raw_text(output, content_type):
     assert isinstance(result, str)
     _, request_kwargs = client.session.request.call_args
     assert request_kwargs["params"]["output"] == output
+
+
+@pytest.mark.parametrize("content", ["null", "42", "true", '"coffee"', "[]", '[["a", 1]]'])
+def test_search_returns_raw_text_for_non_object_json(content):
+    client = serpapi.Client(api_key="test-api-key")
+    client.session.request = Mock(return_value=response("application/json", content))
+
+    assert client.search(q="coffee") == content

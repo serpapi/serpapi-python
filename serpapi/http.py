@@ -13,8 +13,15 @@ from urllib3.exceptions import LocationValueError
 from urllib3.util import Timeout, parse_url
 
 from .exceptions import (
-    HTTPError,
+    AuthenticationError,
+    BadRequestError,
+    ForbiddenError,
+    GoneError,
     HTTPConnectionError,
+    HTTPError,
+    NotFoundError,
+    RateLimitError,
+    ServerError,
     TimeoutError,
 )
 from .__version__ import __version__
@@ -37,6 +44,21 @@ _AsyncTimeout = Optional[Union[_Timeout, _HttpxTimeout]]
 _AsyncClient = TypeVar("_AsyncClient", bound="AsyncHTTPClient")
 # Mapping keys are invariant: the mixed-key type alone rejects str-only and bytes-only inputs.
 _AsyncParams = Union[Mapping[str, Any], Mapping[bytes, Any], Mapping[Union[str, bytes], Any]]
+_STATUS_ERRORS: Dict[int, Type[HTTPError]] = {
+    400: BadRequestError,
+    401: AuthenticationError,
+    403: ForbiddenError,
+    404: NotFoundError,
+    410: GoneError,
+    429: RateLimitError,
+    500: ServerError,
+    503: ServerError,
+}
+
+
+def _http_error(error: requests.exceptions.HTTPError) -> HTTPError:
+    error_type = _STATUS_ERRORS.get(error.response.status_code, HTTPError)
+    return error_type(error)
 
 
 class HTTPClient:
@@ -85,24 +107,19 @@ class HTTPClient:
         except requests.exceptions.Timeout as e:
             raise TimeoutError(e)
 
-        # Raise an exception if the status code is not 200.
         if assert_200:
-            try:
-                raise_for_status(r)
-            except requests.exceptions.HTTPError as e:
-                raise HTTPError(e)
+            raise_for_status(r)
 
         return r
 
 
 def raise_for_status(r: requests.Response) -> None:
-    """Raise an exception if the status code is not 200."""
-    # TODO: put custom behavior in here for various status codes.
+    """Raise the corresponding SerpApi HTTPError for a 4xx or 5xx response."""
 
     try:
         r.raise_for_status()
     except requests.exceptions.HTTPError as e:
-        raise HTTPError(e)
+        raise _http_error(e) from e
 
 
 def _import_httpx2():
@@ -324,7 +341,6 @@ class AsyncHTTPClient:
                 str(e), request=_error_request(e), response=getattr(e, "response", None)
             ) from e
 
-        # Raise an exception if the status code is not 200.
         if assert_200 and 400 <= r.status_code < 600:
             raise _status_error(r)
 
@@ -714,4 +730,4 @@ def _status_error(r):
     url = r.url.copy_remove_param("api_key")
     message = f"{r.status_code} {kind} Error: {r.reason_phrase} for url: {url}"
 
-    return HTTPError(requests.exceptions.HTTPError(message, response=r, request=r.request))
+    return _http_error(requests.exceptions.HTTPError(message, response=r, request=r.request))

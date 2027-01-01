@@ -1,6 +1,7 @@
 import codecs
 import json
 import os
+from typing import Optional
 
 
 _JSON_BYTE_ENCODINGS = {
@@ -9,7 +10,7 @@ _JSON_BYTE_ENCODINGS = {
 }
 
 
-def api_key_from_environment():
+def api_key_from_environment() -> Optional[str]:
     return os.getenv("SERP_API_KEY")
 
 

@@ -65,6 +65,9 @@ version = { attr = "serpapi.__version__.__version__" }
 include = ["serpapi", "serpapi.*"]
 exclude = ["tests", "tests.*"]
 
+[tool.setuptools.package-data]
+serpapi = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "serpapi"]
 addopts = "--doctest-modules"

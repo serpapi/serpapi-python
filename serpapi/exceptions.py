@@ -1,3 +1,5 @@
+from typing import Optional
+
 import requests
 
 from .utils import _response_json
@@ -24,14 +26,15 @@ class SearchIDNotProvided(ValueError, SerpApiError):
 class HTTPError(requests.exceptions.HTTPError, SerpApiError):
     """Base class for HTTP errors returned by SerpApi."""
 
-    def __init__(self, original_exception):
-        if (isinstance(original_exception, requests.exceptions.HTTPError)):
-            http_error_exception: requests.exceptions.HTTPError = original_exception
+    status_code: int
+    error: Optional[str]
 
-            self.status_code = http_error_exception.response.status_code
+    def __init__(self, original_exception: Exception) -> None:
+        if isinstance(original_exception, requests.exceptions.HTTPError):
+            self.status_code = original_exception.response.status_code
             # requests and httpx2 raise different JSON decoding errors; both are ValueErrors.
             try:
-                body = _response_json(http_error_exception.response)
+                body = _response_json(original_exception.response)
             except ValueError:
                 self.error = None
             else:

@@ -30,6 +30,12 @@ jobs:
     - name: Install dependencies
       run: uv pip install -e '.[test]'
 
+    - name: Check SDK and consumer types
+      if: matrix.python-version == '3.13'
+      run: |
+        uv pip install mypy types-requests types-Pygments
+        mypy --check-untyped-defs --no-implicit-reexport serpapi tests/typing_api.py
+
     - name: Run tests
       run: pytest tests --ignore-glob='tests/test_docs_*.py' -k "not example"
       env:

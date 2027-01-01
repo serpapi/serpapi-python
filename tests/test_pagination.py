@@ -1,10 +1,32 @@
 import json
+import pickle
 from unittest.mock import Mock
 
 import pytest
 import requests
 
 import serpapi
+
+
+def test_yield_pages_stops_after_text_page():
+    client = serpapi.Client()
+    response = requests.Response()
+    response.status_code = 200
+    response.headers["Content-Type"] = "text/markdown"
+    response._content = b"# Final page"
+    client.session.request = Mock(return_value=response)
+    first = serpapi.SerpResults({"serpapi_pagination": {"next": "/search"}}, client=client)
+
+    assert list(first.yield_pages()) == [first, "# Final page"]
+    client.session.request.assert_called_once()
+
+
+def test_detached_results_have_no_next_page():
+    first = serpapi.SerpResults({"serpapi_pagination": {"next": "/search"}}, client=None)
+
+    assert first.next_page() is None
+    restored = pickle.loads(pickle.dumps(first))
+    assert list(restored.yield_pages()) == [first]
 
 
 @pytest.mark.parametrize(

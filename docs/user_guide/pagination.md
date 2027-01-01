@@ -20,16 +20,16 @@ results = client.search(
 
 next_results = results.next_page()
 
-if next_results:
+if isinstance(next_results, serpapi.SerpResults):
     for item in next_results.get("organic_results", []):
         print(item.get("title"))
 ```
 
-`next_page()` returns `None` when the response does not include a next page URL.
+`next_page()` returns `None` if there is no next-page URL or the results have no attached client. A raw text response is a `str`, so check for a `SerpResults` object before reading JSON fields.
 
 ## Iterate Through Pages
 
-Use `yield_pages()` when you want the current page plus following pages:
+Use `yield_pages()` when you want the current page plus following pages. If the server returns nonempty text, the iterator yields it once and stops. This example reads only JSON pages:
 
 ```python
 results = client.search(
@@ -39,6 +39,8 @@ results = client.search(
 )
 
 for page in results.yield_pages(max_pages=5):
+    if isinstance(page, str):
+        break
     for item in page.get("organic_results", []):
         print(item.get("position"), item.get("title"))
 ```
@@ -73,6 +75,8 @@ To keep less data in memory or storage, copy the fields you need into a list of 
 records = []
 
 for page in results.yield_pages(max_pages=3):
+    if isinstance(page, str):
+        break
     for item in page.get("organic_results", []):
         records.append({
             "title": item.get("title"),

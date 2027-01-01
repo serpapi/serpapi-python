@@ -2,13 +2,38 @@ import asyncio
 import io
 import json
 import os
+import sys
+from typing import TYPE_CHECKING, Any, BinaryIO, Dict, List, Mapping, Optional, Union, overload
 
 import requests
 
-from .http import AsyncHTTPClient, HTTPClient
+from .http import AsyncHTTPClient, HTTPClient, _AsyncParams, _merge_params
 from .exceptions import SearchIDNotProvided
 from .models import AsyncSerpResults, SerpResults
 from .utils import _response_json
+
+if sys.version_info >= (3, 8):
+    from typing import Final, Literal, Protocol
+elif TYPE_CHECKING:
+    from typing_extensions import Final, Literal, Protocol
+else:
+    Final = Any
+
+if TYPE_CHECKING or sys.version_info >= (3, 8):
+    _Text = Literal["html", "md"]
+    _Json = Literal["json"]
+
+if TYPE_CHECKING:
+    class _BinaryReader(Protocol):
+        def read(self) -> bytes: ...
+
+    _Image = Union[str, os.PathLike[str], os.PathLike[bytes], _BinaryReader]
+else:
+    _Image = Union[str, os.PathLike, BinaryIO]
+
+_Params = Optional[Dict[str, Any]]
+_ExtractInput = Optional[Mapping[str, Any]]
+_Input = Optional[_AsyncParams]
 
 
 class Client(HTTPClient):
@@ -23,13 +48,24 @@ class Client(HTTPClient):
 
     DASHBOARD_URL = "https://serpapi.com/dashboard"
 
-    def __init__(self, *, api_key=None, timeout=None):
-        super().__init__(api_key=api_key, timeout=timeout)
-
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<SerpApi Client>"
 
-    def search(self, params: dict = None, **kwargs):
+    # With explicit output, **dict[str, str] must not have to match a named
+    # params argument. Only infer default JSON when params is absent or None.
+    @overload
+    def search(self, __params: _Params = None, *, output: "_Text", **kwargs: Any) -> str: ...
+
+    @overload
+    def search(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
+
+    @overload
+    def search(self, __params: _Params = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+
+    @overload
+    def search(self, __params: _Params = None, **kwargs: Any) -> Union[SerpResults, str]: ...
+
+    def search(self, params: _Params = None, **kwargs: Any) -> Union[SerpResults, str]:
         """Fetch a page of results from SerpApi.
 
         Returns a ``serpapi.SerpResults`` object for JSON responses, or text
@@ -60,7 +96,19 @@ class Client(HTTPClient):
 
         return SerpResults.from_http_response(r, client=self)
 
-    def extract(self, params: dict = None, **kwargs):
+    @overload
+    def extract(self, __params: _ExtractInput = None, *, output: "_Text", **kwargs: Any) -> str: ...
+
+    @overload
+    def extract(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
+
+    @overload
+    def extract(self, __params: _ExtractInput = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+
+    @overload
+    def extract(self, __params: _ExtractInput = None, **kwargs: Any) -> Union[SerpResults, str]: ...
+
+    def extract(self, params: _ExtractInput = None, **kwargs: Any) -> Union[SerpResults, str]:
         """Extract content from a public URL using the Extract API.
 
         Accepts a parameter dictionary or keyword arguments, like :meth:`search`.
@@ -86,7 +134,19 @@ class Client(HTTPClient):
         kwargs["engine"] = "extract"
         return self.search(params, **kwargs)
 
-    def search_archive(self, params: dict = None, **kwargs):
+    @overload
+    def search_archive(self, __params: _Params = None, *, output: "_Text", **kwargs: Any) -> str: ...
+
+    @overload
+    def search_archive(self, params: None = None, *, output: None = None, **kwargs: Any) -> SerpResults: ...
+
+    @overload
+    def search_archive(self, __params: _Params = None, *, output: "_Json", **kwargs: Any) -> SerpResults: ...
+
+    @overload
+    def search_archive(self, __params: _Params = None, **kwargs: Any) -> Union[SerpResults, str]: ...
+
+    def search_archive(self, params: _Params = None, **kwargs: Any) -> Union[SerpResults, str]:
         """Get a result from the SerpApi Search Archive API.
 
         :param params: Archive parameters. Must include ``search_id``. ``output`` accepts ``json`` (default), ``html``, or ``md``.
@@ -116,7 +176,7 @@ class Client(HTTPClient):
         r = self.request("GET", f"/searches/{ search_id }", params=params, **request_kwargs)
         return SerpResults.from_http_response(r, client=self)
 
-    def upload_image(self, image, **kwargs):
+    def upload_image(self, image: _Image, **kwargs: Any) -> Dict[str, Any]:
         """Upload an image to SerpApi's Image API.
 
         ``image`` can be a filesystem path or an open binary file object. The
@@ -163,7 +223,13 @@ class Client(HTTPClient):
             if image_file is not None:
                 image_file.close()
 
-    def locations(self, params: dict = None, **kwargs):
+    @overload
+    def locations(self, params: _Params, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
+    @overload
+    def locations(self, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
+    def locations(self, params: _Params = None, **kwargs: Any) -> List[Dict[str, Any]]:
         """Get a list of supported Google locations.
 
 
@@ -193,7 +259,13 @@ class Client(HTTPClient):
         )
         return r.json()
 
-    def account(self, params: dict = None, **kwargs):
+    @overload
+    def account(self, params: _Params, **kwargs: Any) -> Dict[str, Any]: ...
+
+    @overload
+    def account(self, **kwargs: Any) -> Dict[str, Any]: ...
+
+    def account(self, params: _Params = None, **kwargs: Any) -> Dict[str, Any]:
         """Get SerpApi account information.
 
         :param params: Account API parameters.
@@ -292,13 +364,22 @@ class AsyncClient(AsyncHTTPClient):
 
     DASHBOARD_URL = "https://serpapi.com/dashboard"
 
-    def __init__(self, *, api_key=None, timeout=None):
-        super().__init__(api_key=api_key, timeout=timeout)
-
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<SerpApi AsyncClient>"
 
-    async def search(self, params: dict = None, **kwargs):
+    @overload
+    async def search(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+
+    @overload
+    async def search(self, params: None = None, *, output: None = None, **kwargs: Any) -> AsyncSerpResults: ...
+
+    @overload
+    async def search(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
+
+    @overload
+    async def search(self, __params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]: ...
+
+    async def search(self, params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]:
         """Fetch a page of results from SerpApi. Use it with ``await``.
 
         Returns a ``serpapi.AsyncSerpResults`` object for JSON responses, or text
@@ -311,13 +392,25 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/search-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         r = await self.request("GET", "/search", params=params, **request_kwargs)
 
         return AsyncSerpResults.from_http_response(r, client=self)
 
-    async def extract(self, params: dict = None, **kwargs):
+    @overload
+    async def extract(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+
+    @overload
+    async def extract(self, params: None = None, *, output: None = None, **kwargs: Any) -> AsyncSerpResults: ...
+
+    @overload
+    async def extract(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
+
+    @overload
+    async def extract(self, __params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]: ...
+
+    async def extract(self, params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]:
         """Extract content from a public URL using the Extract API. Use it with ``await``.
 
         Accepts the same parameters as :meth:`Client.extract <serpapi.Client.extract>`.
@@ -329,7 +422,19 @@ class AsyncClient(AsyncHTTPClient):
         kwargs["engine"] = "extract"
         return await self.search(params, **kwargs)
 
-    async def search_archive(self, params: dict = None, **kwargs):
+    @overload
+    async def search_archive(self, __params: _Input = None, *, output: "_Text", **kwargs: Any) -> str: ...
+
+    @overload
+    async def search_archive(self, params: None = None, *, output: None = None, **kwargs: Any) -> AsyncSerpResults: ...
+
+    @overload
+    async def search_archive(self, __params: _Input = None, *, output: "_Json", **kwargs: Any) -> AsyncSerpResults: ...
+
+    @overload
+    async def search_archive(self, __params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]: ...
+
+    async def search_archive(self, params: _Input = None, **kwargs: Any) -> Union[AsyncSerpResults, str]:
         """Get a result from the SerpApi Search Archive API. Use it with ``await``.
 
         :param params: Archive parameters. Must include ``search_id``. ``output`` accepts ``json`` (default), ``html``, or ``md``.
@@ -338,7 +443,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/search-archive-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         try:
             search_id = params["search_id"]
@@ -352,7 +457,7 @@ class AsyncClient(AsyncHTTPClient):
         )
         return AsyncSerpResults.from_http_response(r, client=self)
 
-    async def upload_image(self, image, **kwargs):
+    async def upload_image(self, image: _Image, **kwargs: Any) -> Dict[str, Any]:
         """Upload an image to SerpApi's Image API. Use it with ``await``.
 
         ``image`` can be a filesystem path or an open binary file object. The
@@ -374,13 +479,19 @@ class AsyncClient(AsyncHTTPClient):
             data["api_key"] = self.api_key
 
         self._check_can_request()
-        image = await _prepare_upload_image(image)
+        upload = await _prepare_upload_image(image)
         r = await self.request(
-            "POST", "/image", params={}, data=data, files={"image": image}, **request_kwargs
+            "POST", "/image", params={}, data=data, files={"image": upload}, **request_kwargs
         )
         return _async_response_json(r)
 
-    async def locations(self, params: dict = None, **kwargs):
+    @overload
+    async def locations(self, params: _Input, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
+    @overload
+    async def locations(self, **kwargs: Any) -> List[Dict[str, Any]]: ...
+
+    async def locations(self, params: _Input = None, **kwargs: Any) -> List[Dict[str, Any]]:
         """Get a list of supported Google locations. Use it with ``await``.
 
         :param params: Location API parameters such as ``q`` and ``limit``.
@@ -389,7 +500,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/locations-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         r = await self.request(
             "GET",
@@ -400,7 +511,13 @@ class AsyncClient(AsyncHTTPClient):
         )
         return _async_response_json(r)
 
-    async def account(self, params: dict = None, **kwargs):
+    @overload
+    async def account(self, params: _Input, **kwargs: Any) -> Dict[str, Any]: ...
+
+    @overload
+    async def account(self, **kwargs: Any) -> Dict[str, Any]: ...
+
+    async def account(self, params: _Input = None, **kwargs: Any) -> Dict[str, Any]:
         """Get SerpApi account information. Use it with ``await``.
 
         :param params: Account API parameters.
@@ -409,7 +526,7 @@ class AsyncClient(AsyncHTTPClient):
         **Learn more**: https://serpapi.com/account-api
         """
         request_kwargs = _pop_request_options(kwargs)
-        params = dict(params or {}, **kwargs)
+        params = _merge_params(params or {}, kwargs)
 
         r = await self.request(
             "GET", "/account.json", params=params, assert_200=True, **request_kwargs
@@ -419,9 +536,9 @@ class AsyncClient(AsyncHTTPClient):
 
 # An un-authenticated client instance.
 _client = Client()
-search = _client.search
-extract = _client.extract
-search_archive = _client.search_archive
-upload_image = _client.upload_image
-locations = _client.locations
-account = _client.account
+search: Final = _client.search
+extract: Final = _client.extract
+search_archive: Final = _client.search_archive
+upload_image: Final = _client.upload_image
+locations: Final = _client.locations
+account: Final = _client.account
